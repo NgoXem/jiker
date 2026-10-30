@@ -4,14 +4,42 @@ Mô hình sinh văn bản Coarse-to-Fine dựa trên phân cấp concept:
 - Prefix-LM: Nhận lịch sử chat và persona làm tiền đề.
 - Block-Diagonal Attention: Tối ưu hóa tính toán song song giữa các tầng.
 - Tied Codebook Heads: Dự đoán phân phối mã của từng tầng dựa trên không gian latent.
+
+Sửa đổi quan trọng so với bản gốc:
+1. LEARNED QUERY cho tầng 0 (thay vector 0):
+   Bản gốc dùng `q_0 = zeros` cho cả hai đường train (nhúng trong embed_dim
+   rồi latent_proj) và generate (trực tiếp trong hidden_dim) - hai đường
+   KHÔNG cùng một phép biến đổi. Bản này dùng một tham số học được
+   `self.l0_query` (chuẩn l0_queries của NCM) được dùng Y HỆT trong
+   forward_train lẫn generate.
+
+2. VỊ TRÍ RoPE NHẤT QUÁN (sửa kèm attention.py):
+   forward_train và generate cùng dùng bảng position
+   `build_level_position_ids` (prefix 0..P-1, mỗi block reset 0..l_k-1).
+
+3. Level embedding vector hóa bằng buffer thay vì vòng lặp gán in-place
+   từng bước (tránh hàng loạt kernel nhỏ + in-place trên tensor autograd).
+
+4. Che vị trí PAD trong prefix bằng bias -inf (left-padding chuẩn).
+
+5. `forward_train` giờ nhận `stacked_level_inputs` cho các tầng 1..K-1
+   (tổng chiều dài sum(levels[1:])) - khối query tầng 0 được thêm tự động
+   bên trong để đảm bảo hai đường đi dùng chung một nguồn.
 """
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import List, Tuple, Optional
+from typing import List, Tuple
 
-from .attention import RMSNorm, NCMTransformerBlock, precompute_rope_freqs, build_ncm_attention_mask
+from .attention import (
+    RMSNorm,
+    NCMTransformerBlock,
+    precompute_rope_freqs,
+    build_ncm_attention_mask,
+    build_level_position_ids,
+    build_prefix_pad_bias,
+)
 from .head import TiedCodebookHead
 from jiker.tokenizer.vqvae import MultiscaleVQVAE
 
@@ -50,18 +78,36 @@ class JikerNextConceptTransformer(nn.Module):
         ])
         self.norm_out = RMSNorm(hidden_dim)
 
-        # Mã hóa vị trí RoPE tính trước
-        max_seq = prefix_length + self.total_target_codes + 64
+        # Mã hóa vị trí RoPE tính trước - chỉ cần đủ cho (prefix + block dài nhất)
+        max_block = max(self.levels)
         head_dim = hidden_dim // n_heads
-        cos, sin = precompute_rope_freqs(head_dim, max_seq_len=max_seq, theta=rope_base)
+        cos, sin = precompute_rope_freqs(head_dim, max_seq_len=prefix_length + max_block + 1, theta=rope_base)
         self.register_buffer("rope_cos", cos, persistent=False)
         self.register_buffer("rope_sin", sin, persistent=False)
 
-        # Tied Codebook Head: tận dụng trực tiếp codebook VQ-VAE, không tạo thêm weight ma trận lớn
+        # Bảng position IDs chuẩn NCM cho forward_train (prefix + query + các block)
+        train_positions = build_level_position_ids(prefix_length, self.levels)
+        self.register_buffer("train_position_ids", train_positions, persistent=False)
+        # Bảng level ID cho từng vị trí target (để cộng level embedding vector hóa)
+        level_ids = torch.cat([
+            torch.full((l_k,), k, dtype=torch.long) for k, l_k in enumerate(self.levels)
+        ])
+        self.register_buffer("level_ids", level_ids, persistent=False)
+
+        # Learned query cho tầng 0 (concept trừu tượng nhất) - dùng chung
+        # cho cả forward_train lẫn generate
+        self.l0_query = nn.Parameter(torch.zeros(1, self.levels[0], hidden_dim))
+        nn.init.trunc_normal_(self.l0_query, mean=0.0, std=0.02)
+
+        # Tied Codebook Head: tận dụng trực tiếp codebook VQ-VAE
         self.heads = nn.ModuleList([
             TiedCodebookHead(hidden_dim, vqvae.vq.embeddings[k].weight)
             for k in range(self.num_levels)
         ])
+
+    # ------------------------------------------------------------------ #
+    # Huấn luyện: dự đoán toàn bộ K tầng trong 1 forward pass
+    # ------------------------------------------------------------------ #
 
     def forward_train(
         self,
@@ -71,39 +117,41 @@ class JikerNextConceptTransformer(nn.Module):
         """
         Forward pass trong quá trình huấn luyện:
         Dự đoán toàn bộ K tầng mã trong ĐÚNG 1 lượt forward duy nhất!
-        
+
         prefix_ids: (B, P)
-        stacked_level_inputs: (B, total_target_codes, embed_dim)
+        stacked_level_inputs: (B, sum(levels[1:]), embed_dim)
+            - đầu vào điều kiện của các tầng 1..K-1 (đã có thể bị corruption)
+            - khối query tầng 0 được thêm tự động bên trong bằng self.l0_query
         """
         B = prefix_ids.shape[0]
         device = prefix_ids.device
+        P = self.prefix_length
 
         # Nhúng prefix
-        p_emb = self.prefix_emb(prefix_ids) # (B, P, hidden_dim)
+        p_emb = self.prefix_emb(prefix_ids)  # (B, P, hidden_dim)
 
-        # Nhúng target concepts từ các tầng
-        t_emb = self.latent_proj(stacked_level_inputs) # (B, total_codes, hidden_dim)
+        # Query tầng 0 (learned) + các block điều kiện tầng 1..K-1
+        q0 = self.l0_query.expand(B, -1, -1)  # (B, l_0, hidden_dim)
+        t_emb = self.latent_proj(stacked_level_inputs)  # (B, sum(levels[1:]), hidden)
+        t_emb = t_emb + self.level_emb(self.level_ids[1:].to(device))  # level 1..K-1
 
-        # Cộng level embedding cho từng block của từng tầng
-        curr = 0
-        for k, l_k in enumerate(self.levels):
-            lvl_vec = self.level_emb(torch.tensor(k, device=device))
-            t_emb[:, curr : curr + l_k, :] = t_emb[:, curr : curr + l_k, :] + lvl_vec
-            curr += l_k
+        # Ghép [prefix, query tầng 0, các block tầng 1..K-1]
+        x = torch.cat([p_emb, q0, t_emb], dim=1)
 
-        # Ghép Prefix + Target blocks
-        x = torch.cat([p_emb, t_emb], dim=1) # (B, P + total_codes, hidden_dim)
+        # Block-Diagonal Mask (+ bias che các vị trí PAD trong prefix,
+        # viết branch-free để tương thích torch.export/ONNX)
+        mask = build_ncm_attention_mask(P, self.levels, device=device)
+        mask = mask + build_prefix_pad_bias(prefix_ids, self.vqvae.pad_id, x.shape[1])
 
-        # Tạo Block-Diagonal Mask
-        mask = build_ncm_attention_mask(self.prefix_length, self.levels, device=device)
+        # Vị trí RoPE chuẩn NCM: prefix 0..P-1, mỗi block reset về 0..l_k-1
+        positions = self.train_position_ids.to(device)
 
-        # Đi qua các Transformer blocks
         for block in self.blocks:
-            x = block(x, attn_mask=mask, rope_cos=self.rope_cos, rope_sin=self.rope_sin)
+            x = block(x, attn_mask=mask, rope_cos=self.rope_cos, rope_sin=self.rope_sin, positions=positions)
         x = self.norm_out(x)
 
-        # Tách đầu ra của từng tầng và tính logits
-        target_out = x[:, self.prefix_length:, :]
+        # Tách đầu ra của từng tầng và tính logits (bao gồm tầng 0 từ query)
+        target_out = x[:, P:, :]
         all_logits = []
         curr = 0
         for k, l_k in enumerate(self.levels):
@@ -113,6 +161,10 @@ class JikerNextConceptTransformer(nn.Module):
             curr += l_k
 
         return all_logits
+
+    # ------------------------------------------------------------------ #
+    # Suy luận: sinh Coarse-to-Fine qua K bước
+    # ------------------------------------------------------------------ #
 
     @torch.no_grad()
     def generate(
@@ -126,7 +178,7 @@ class JikerNextConceptTransformer(nn.Module):
         Quá trình sinh câu Coarse-to-Fine (K bước song song):
         Trả về:
         - generated_tokens: (B, target_length)
-        - trajectory: danh sách các câu giải mã trung gian qua từng tầng (để quan sát)
+        - trajectory: danh sách các câu giải mã trung gian qua từng tầng
         """
         self.eval()
         B, P = prefix_ids.shape
@@ -135,67 +187,57 @@ class JikerNextConceptTransformer(nn.Module):
 
         z_hat = torch.zeros(B, self.target_length, self.embed_dim, device=dev)
         p_emb = self.prefix_emb(prefix_ids)
+        pad_bias_full = build_prefix_pad_bias(prefix_ids, self.vqvae.pad_id, P)
 
         generated_codes = []
         trajectory = []
 
-        # BƯỚC 0: Tầng 1 (Concept trừu tượng - L_0 mã)
-        # Sử dụng vector truy vấn khởi tạo ban đầu
-        l_0 = self.levels[0]
-        q_0 = torch.zeros(B, l_0, self.hidden_dim, device=dev)
-        lvl_0 = self.level_emb(torch.tensor(0, device=dev))
-        q_0 = q_0 + lvl_0
+        # Chuẩn bị các bảng vị trí RoPE cho từng bước generate:
+        # prefix giữ 0..P-1, block tầng k reset về 0..l_k-1 (khớp forward_train)
+        step_positions = [
+            torch.cat([
+                torch.arange(P, device=dev),
+                torch.arange(l_k, device=dev),
+            ])
+            for l_k in self.levels
+        ]
 
-        x_0 = torch.cat([p_emb, q_0], dim=1)
-        mask_0 = torch.zeros(1, 1, P + l_0, P + l_0, device=dev)
-        mask_0[:, :, :P, P:] = float('-inf')
-
-        # Căn chỉnh vị trí RoPE đúng với vị trí trong Block-Diagonal mask
-        step_cos_0 = torch.cat([self.rope_cos[:P], self.rope_cos[P : P + l_0]], dim=0)
-        step_sin_0 = torch.cat([self.rope_sin[:P], self.rope_sin[P : P + l_0]], dim=0)
-
-        h_0 = x_0
-        for block in self.blocks:
-            h_0 = block(h_0, attn_mask=mask_0, rope_cos=step_cos_0, rope_sin=step_sin_0)
-        h_0 = self.norm_out(h_0)
-
-        logits_0 = self.heads[0](h_0[:, P:, :])
-        codes_0 = self._sample_logits(logits_0, temperature, top_k)
-        generated_codes.append(codes_0)
-
-        # Lấy vector nhúng của codes_0
-        z_q_0 = vq.embeddings[0](codes_0)
-        z_hat, next_input = vq.get_next_autoregressive_input(0, z_hat, z_q_0)
-
-        if return_trajectory:
-            decoded_0 = self.vqvae.decode(z_hat).argmax(dim=-1)
-            trajectory.append(decoded_0)
-
-        # CÁC BƯỚC TIẾP THEO: Từ Level 1 đến Level K-1
-        for k in range(1, self.num_levels):
+        next_input = None
+        for k in range(self.num_levels):
             l_k = self.levels[k]
-            
-            # Chiếu next_input lên hidden_dim + cộng level embedding
-            h_in = self.latent_proj(next_input) + self.level_emb(torch.tensor(k, device=dev))
+
+            # Block đầu vào của bước k:
+            # - k == 0: learned query (giống hệt forward_train)
+            # - k >= 1: điều kiện tích lũy từ các tầng trước
+            if k == 0:
+                h_in = self.l0_query.expand(B, -1, -1)
+                h_in = h_in + self.level_emb.weight[0].view(1, 1, -1)
+            else:
+                h_in = self.latent_proj(next_input) + self.level_emb.weight[k].view(1, 1, -1)
+
             x_k = torch.cat([p_emb, h_in], dim=1)
 
+            # Mask cho bước này: prefix + chỉ block tầng k
             mask_k = torch.zeros(1, 1, P + l_k, P + l_k, device=dev)
-            mask_k[:, :, :P, P:] = float('-inf')
-
-            # Đồng bộ lát cắt tần số RoPE theo vị trí tuyệt đối của tầng k
-            offset = P + sum(self.levels[:k])
-            step_cos_k = torch.cat([self.rope_cos[:P], self.rope_cos[offset : offset + l_k]], dim=0)
-            step_sin_k = torch.cat([self.rope_sin[:P], self.rope_sin[offset : offset + l_k]], dim=0)
+            mask_k[:, :, :P, P:] = float("-inf")
+            mask_k = mask_k + F.pad(pad_bias_full, (0, l_k))
 
             h_step = x_k
             for block in self.blocks:
-                h_step = block(h_step, attn_mask=mask_k, rope_cos=step_cos_k, rope_sin=step_sin_k)
+                h_step = block(
+                    h_step,
+                    attn_mask=mask_k,
+                    rope_cos=self.rope_cos,
+                    rope_sin=self.rope_sin,
+                    positions=step_positions[k],
+                )
             h_step = self.norm_out(h_step)
 
             logits_k = self.heads[k](h_step[:, P:, :])
             codes_k = self._sample_logits(logits_k, temperature, top_k)
             generated_codes.append(codes_k)
 
+            # Cập nhật z_hat và điều kiện cho tầng kế tiếp
             z_q_k = vq.embeddings[k](codes_k)
             z_hat, next_input = vq.get_next_autoregressive_input(k, z_hat, z_q_k)
 

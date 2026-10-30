@@ -13,10 +13,24 @@ Khác với các mô hình Autoregressive (như GPT, Llama) sinh tuần tự t�
 
 Sau khi hoàn tất $K$ tầng, Decoder của VQ-VAE giải mã biểu diễn liên tục tích lũy thành câu văn bản hoàn chỉnh trong chưa đầy 80ms trên chip di động.
 
+## Tài liệu
+
+* [docs/architecture.md](docs/architecture.md) — Kiến trúc chi tiết + **nhật ký sửa lỗi kiến trúc** (5 lỗi nghiêm trọng đã sửa, kèm test regression cho từng lỗi).
+* [docs/training.md](docs/training.md) — Quy trình huấn luyện 2 giai đoạn, tham số cấu hình, tiêu chí nghiệm thu (recon ≥ 99.8%) và số liệu tham chiếu từ bản NCM tiếng Việt đã huấn luyện thực tế.
+
+> **Lưu ý quan trọng (đợt rà soát kiến trúc):** Bộ mã nguồn gốc có 2 lỗi khiến
+> mô hình không thể hội tụ đúng — (1) quantizer thiếu straight-through
+> estimator nên encoder không bao giờ nhận gradient, (2) hệ tọa độ RoPE của
+> các block tầng lệch nhau giữa huấn luyện và suy luận. Ngoài ra BPE gốc không
+> học merge (chỉ đếm tần suất từ). Tất cả đã được sửa và khoá bằng test
+> regression trong `tests/` — xem chi tiết ở
+> [docs/architecture.md](docs/architecture.md).
+
 ## Cấu trúc dự án
 
 ```
 jiker/
+├── docs/                     # Tài liệu kiến trúc, hướng dẫn huấn luyện, nhật ký sửa lỗi
 ├── configs/                  # Tham số cấu hình YAML cho tokenizer, generator và mobile
 ├── data/
 │   ├── raw/                  # Dữ liệu đối thoại và văn bản huấn luyện thô

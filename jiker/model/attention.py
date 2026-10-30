@@ -1,15 +1,27 @@
 """
 Cơ chế Attention tối ưu cho Next-Concept Modeling:
-- RoPE (Rotary Position Embeddings)
+- RoPE (Rotary Position Embeddings) áp dụng theo position IDs tường minh
 - RMSNorm
-- Block-Diagonal Attention Mask (cho phép mỗi tầng nhìn thấy Prompt Prefix và chính nó, tránh leak tương lai)
+- Block-Diagonal Attention Mask (mỗi tầng nhìn thấy Prompt Prefix và chính nó)
+
+Sửa đổi quan trọng so với bản gốc (lỗi nghiêm trọng số 2):
+Bản gốc áp RoPE bằng cách cắt `cos[:seq_len]`:
+- Khi TRAIN: block tầng k nằm ở vị trí tuyệt đối P + offset_k.
+- Khi GENERATE: mỗi bước chỉ gồm [prefix + block k] nên block luôn ở vị trí P.
+=> Cùng một block nhưng nhận hai hệ tọa độ RoPE khác nhau giữa huấn luyện và
+suy luận, mô hình học được ở train sẽ không chuyển dịch sang lúc chat.
+
+Đúng chuẩn NCM (models/common.py của Stanford): vị trí RoPE được Reset về
+0..l_k-1 cho từng block tầng trong CẢ huấn luyện lẫn suy luận, prefix giữ
+0..P-1. Bản này dựng sẵn bảng position IDs `build_level_position_ids` và
+hàm `apply_rope(..., positions=...)` để hai đường đi luôn nhất quán.
 """
 
 import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Tuple, Optional, List
+from typing import Optional, List, Tuple
 
 class RMSNorm(nn.Module):
     def __init__(self, dim: int, eps: float = 1e-6):
@@ -23,7 +35,7 @@ class RMSNorm(nn.Module):
 
 
 def precompute_rope_freqs(head_dim: int, max_seq_len: int = 2048, theta: float = 10000.0) -> Tuple[torch.Tensor, torch.Tensor]:
-    """Tính trước tần số sin/cos cho RoPE."""
+    """Tính trước tần số sin/cos cho RoPE (max_seq_len chỉ cần >= độ dài block dài nhất)."""
     inv_freq = 1.0 / (theta ** (torch.arange(0, head_dim, 2).float() / head_dim))
     t = torch.arange(max_seq_len, dtype=torch.float32)
     freqs = torch.outer(t, inv_freq)
@@ -32,22 +44,45 @@ def precompute_rope_freqs(head_dim: int, max_seq_len: int = 2048, theta: float =
     return cos, sin
 
 
-def apply_rope(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+def build_level_position_ids(prefix_len: int, levels: List[int]) -> torch.Tensor:
     """
-    Áp dụng RoPE lên tensor q hoặc k:
+    Bảng vị trí RoPE chuẩn NCM: prefix giữ 0..P-1, MỖI block tầng reset về 0..l_k-1.
+    Dùng thống nhất cho cả forward_train lẫn generate để hai đường nhất quán.
+    """
+    pos = list(range(prefix_len))
+    for l_k in levels:
+        pos.extend(range(l_k))
+    return torch.tensor(pos, dtype=torch.long)
+
+
+def apply_rope(
+    x: torch.Tensor,
+    cos: torch.Tensor,
+    sin: torch.Tensor,
+    positions: Optional[torch.Tensor] = None,
+) -> torch.Tensor:
+    """
+    Áp dụng RoPE lên tensor q hoặc k.
     x shape: (B, num_heads, seq_len, head_dim)
+    positions: (seq_len,) - vị trí RoPE của từng token; None thì lấy 0..seq_len-1.
     """
     seq_len = x.shape[2]
     head_dim = x.shape[3]
-    cos = cos[:seq_len, :].unsqueeze(0).unsqueeze(0).to(x.device) # (1, 1, seq_len, head_dim // 2)
-    sin = sin[:seq_len, :].unsqueeze(0).unsqueeze(0).to(x.device)
 
-    x1 = x[..., :head_dim // 2]
+    if positions is None:
+        positions = torch.arange(seq_len, device=x.device)
+    positions = positions.to(x.device)
+
+    # Gather cos/sin theo position ids: (seq_len, head_dim // 2)
+    cos_p = cos.to(x.device)[positions].unsqueeze(0).unsqueeze(0)
+    sin_p = sin.to(x.device)[positions].unsqueeze(0).unsqueeze(0)
+
+    x1 = x[..., : head_dim // 2]
     x2 = x[..., head_dim // 2:]
 
     # RoPE rotation: [x1 * cos - x2 * sin, x1 * sin + x2 * cos]
-    rx1 = x1 * cos - x2 * sin
-    rx2 = x1 * sin + x2 * cos
+    rx1 = x1 * cos_p - x2 * sin_p
+    rx2 = x1 * sin_p + x2 * cos_p
     return torch.cat([rx1, rx2], dim=-1)
 
 
@@ -79,7 +114,30 @@ def build_ncm_attention_mask(
         mask[curr_offset : curr_offset + l_k, curr_offset : curr_offset + l_k] = 0.0
         curr_offset += l_k
 
-    return mask.unsqueeze(0).unsqueeze(0) # (1, 1, S, S)
+    return mask.unsqueeze(0).unsqueeze(0)  # (1, 1, S, S)
+
+
+def build_prefix_pad_bias(
+    prefix_ids: torch.Tensor, pad_id: int, total_len: int
+) -> torch.Tensor:
+    """
+    Bias -inf che các vị trí PAD trong prefix (left-padding) để mô hình
+    không chú ý vào các token đệm rỗng.
+    prefix_ids: (B, P)
+
+    Lưu ý: viết KHÔNG rẽ nhánh theo dữ liệu (branch-free) để tương thích
+    torch.export / ONNX - không dùng `.any()` hay if-then theo giá trị tensor.
+    Khi không có pad, kết quả là tensor 0 vô hại.
+    """
+    B, P = prefix_ids.shape
+    pad_mask = prefix_ids == pad_id  # (B, P)
+    bias = torch.zeros(B, 1, 1, total_len, device=prefix_ids.device, dtype=torch.float32)
+    bias[:, :, :, :P] = torch.where(
+        pad_mask[:, None, None, :],
+        torch.tensor(float("-inf"), device=prefix_ids.device),
+        torch.tensor(0.0, device=prefix_ids.device),
+    )
+    return bias
 
 
 class NCMTransformerBlock(nn.Module):
@@ -105,7 +163,8 @@ class NCMTransformerBlock(nn.Module):
         x: torch.Tensor,
         attn_mask: Optional[torch.Tensor] = None,
         rope_cos: Optional[torch.Tensor] = None,
-        rope_sin: Optional[torch.Tensor] = None
+        rope_sin: Optional[torch.Tensor] = None,
+        positions: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         B, S, C = x.shape
         h = self.norm1(x)
@@ -114,8 +173,8 @@ class NCMTransformerBlock(nn.Module):
         q, k, v = qkv[0], qkv[1], qkv[2]
 
         if rope_cos is not None and rope_sin is not None:
-            q = apply_rope(q, rope_cos, rope_sin)
-            k = apply_rope(k, rope_cos, rope_sin)
+            q = apply_rope(q, rope_cos, rope_sin, positions)
+            k = apply_rope(k, rope_cos, rope_sin, positions)
 
         attn_out = F.scaled_dot_product_attention(
             q, k, v, attn_mask=attn_mask, dropout_p=self.dropout if self.training else 0.0

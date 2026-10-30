@@ -2,8 +2,18 @@
 Mô hình Multiscale VQ-VAE cho Jiker.
 Kiến trúc bất đối xứng:
 - Encoder: 0-layer (chỉ embedding lookup + GroupNorm không có trọng số học).
-- Quantizer: Multiscale Residual VQ.
+- Quantizer: Multiscale Residual VQ (EMA codebook + Nested Dropout chuẩn NCM).
 - Decoder: 1 Transformer block siêu nhẹ giải mã latent z_hat thành phân phối token.
+
+Sửa đổi so với bản gốc:
+1. Bổ sung `reconstruct()`: đường tái tạo ĐÚNG như lúc suy luận
+   (encode -> quantize argmin -> dựng z_hat từ code -> decode), dùng để
+   đo độ chính xác tái tạo khi kiểm định. Bản gốc đo recon-accuracy ngay
+   trên forward_train - vốn đang bật Nested Dropout (bản tái tạo bị cắt
+   tầng) nên số liệu thấp hơn nhiều so với chất lượng thật.
+2. Bổ sung dropout cho embedding encoder (mặc định 0.3 theo recipe đã
+   kiểm chứng của NCM, giúp tái tạo tổng quát hóa tốt hơn).
+3. Bổ sung `pad_id` để Generator che các vị trí đệm trong prefix.
 """
 
 import math
@@ -46,7 +56,7 @@ class TransformerBlock(nn.Module):
     def forward(self, x: torch.Tensor, attn_mask: torch.Tensor = None) -> torch.Tensor:
         B, L, C = x.shape
         h = self.norm1(x)
-        
+
         # Self Attention
         qkv = self.qkv_proj(h).view(B, L, 3, self.n_heads, self.head_dim).permute(2, 0, 3, 1, 4)
         q, k, v = qkv[0], qkv[1], qkv[2]
@@ -74,18 +84,23 @@ class MultiscaleVQVAE(nn.Module):
         ema_decay: float = 0.99,
         nested_dropout: float = 0.5,
         groupnorm_groups: int = 8,
+        encoder_dropout: float = 0.3,
+        pad_id: int = 0,
     ):
         super().__init__()
         self.vocab_size = vocab_size
         self.target_length = target_length
         self.embed_dim = embed_dim
         self.levels = levels or [1, 4, 8, 16, 24, 32, 48, 64]
+        self.pad_id = pad_id
+        self.encoder_dropout = encoder_dropout
 
         # Encoder: Giữ kiến trúc 0-layer (wte + wpe) theo thiết kế Stanford NCM
         # affine=False trong GroupNorm để tránh bùng nổ scale khi tính khoảng cách latent
         self.wte = nn.Embedding(vocab_size, embed_dim)
         self.wpe = nn.Embedding(target_length, embed_dim)
         self.pre_quant_norm = nn.GroupNorm(groupnorm_groups, embed_dim, affine=False)
+        self.enc_dropout = nn.Dropout(encoder_dropout)
 
         # Bộ lượng tử hóa đa tỉ lệ với EMA codebook và Nested Dropout
         self.vq = MultiscaleResidualVectorQuantizer(
@@ -107,7 +122,8 @@ class MultiscaleVQVAE(nn.Module):
         B, L = token_ids.shape
         pos = torch.arange(L, device=token_ids.device).unsqueeze(0)
         z = self.wte(token_ids) + self.wpe(pos)
-        
+        z = self.enc_dropout(z)
+
         # GroupNorm trên chiều channels
         z = self.pre_quant_norm(z.transpose(1, 2)).transpose(1, 2)
         return z
@@ -124,10 +140,25 @@ class MultiscaleVQVAE(nn.Module):
         z = self._encode_tokens(token_ids)
         return self.vq.z_to_idx(z)
 
+    @torch.no_grad()
+    def reconstruct(self, token_ids: torch.Tensor) -> torch.Tensor:
+        """
+        Đường tái tạo ĐÚNG như suy luận: encode -> quantize -> z_hat -> decode.
+        Dùng để đo độ chính xác tái tạo thật khi kiểm định (nên gọi khi model.eval()).
+        """
+        was_training = self.training
+        self.eval()
+        codes = self.encode(token_ids)
+        z_hat = self.vq.codes_to_z_hat(codes)
+        logits = self.decode(z_hat)
+        if was_training:
+            self.train()
+        return logits
+
     def forward(self, token_ids: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, List[torch.Tensor]]:
         """
         Huấn luyện End-to-End VQ-VAE:
-        token_ids -> z -> RVQ quantize -> z_hat -> decode -> logits
+        token_ids -> z -> RVQ quantize -> z_hat (straight-through) -> decode -> logits
         """
         z = self._encode_tokens(token_ids)
         z_hat, vq_loss, indices = self.vq(z)

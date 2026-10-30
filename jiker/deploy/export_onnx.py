@@ -1,6 +1,13 @@
 """
 Xuất mô hình Jiker sang định dạng ONNX cho thiết bị di động (Android / iOS):
 ONNX Runtime Mobile hỗ trợ tăng tốc NPU/GPU qua NNAPI (Android) và CoreML EP (iOS).
+
+Lưu ý (cập nhật theo kiến trúc mới): `forward_train` nhận stacked_level_inputs
+của các tầng 1..K-1 (khối query tầng 0 do Generator tự thêm bên trong).
+Trên mobile, mỗi bước generate sẽ:
+1. Dựng stacked inputs từ các mã đã lấy mẫu của tầng trước (quantize + upsample).
+2. Gọi đồ thị ONNX này để lấy logits của tầng hiện tại.
+3. Lấy mẫu mã, lặp lại cho đủ K tầng, cuối cùng decode bằng VQ-VAE decoder.
 """
 
 import os
@@ -30,11 +37,13 @@ def export_to_onnx(
     wrapper = JikerMobileWrapper(generator, vqvae).eval()
     device = next(generator.parameters()).device
 
+    # stacked_inputs: điều kiện các tầng 1..K-1 (query tầng 0 ở bên trong)
+    stacked_len = generator.total_target_codes - generator.levels[0]
     dummy_prefix = torch.zeros((1, generator.prefix_length), dtype=torch.long, device=device)
-    dummy_stacked = torch.zeros((1, generator.total_target_codes, generator.embed_dim), device=device)
+    dummy_stacked = torch.zeros((1, stacked_len, generator.embed_dim), device=device)
 
     os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
-    
+
     print(f"[Export ONNX] Đang xuất mô hình ra: {output_path}...")
     torch.onnx.export(
         wrapper,
