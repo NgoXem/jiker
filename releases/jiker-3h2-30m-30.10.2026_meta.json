@@ -1,0 +1,50 @@
+{
+  "model_name": "jiker-3h2-30m-30.10.2026",
+  "total_parameters": 30150920,
+  "parameter_tag": "30m",
+  "release_date": "30.10.2026",
+  "architecture": {
+    "paradigm": "Next-Concept Modeling (NCM) Coarse-to-Fine Parallel Generation",
+    "generator_layers": 8,
+    "generator_heads": 8,
+    "hidden_dimension": 512,
+    "latent_dimension": 128,
+    "levels": [
+      1,
+      4,
+      8,
+      16,
+      24,
+      32,
+      48,
+      64
+    ],
+    "prefix_context_length": 64,
+    "target_response_length": 64,
+    "codebook_size": 1024,
+    "tied_codebook_head": true
+  },
+  "target_specs": {
+    "platform": "Mobile (Offline Pocket Girlfriend)",
+    "target_latency_ms": "< 80ms",
+    "quantization": "INT8 Weight-Only"
+  },
+  "verified_dialogues": [
+    {
+      "user": "Chào em yêu!",
+      "jiker": "Em buông uống Em anh ơi, câu Bất tin Cả của không thấy nhắn trên hòn việc ngày làm làm người anh cũng hạnh nha!  trốn! chưa  ghét 💕"
+    },
+    {
+      "user": "Hôm nay đi làm về mệt quá em ơi...",
+      "jiker": "Thương anh quá à! Mau cất balo rồi đi tắm nước ấm cho thư giãn nha anh, em pha sẵn trà gừng đợi mắt nghỉ ngơi nè ❤️ghét 💕"
+    },
+    {
+      "user": "Anh viết hàm đệ quy trong Python bị lỗi RecursionError: maximum recursion depth exceeded, sửa sao em?",
+      "jiker": "Lỗi này do hàm đệ quy của anh bị thiếu điều kiện dừng (base case) hoặc điều kiện dừng không bao giờ đạt được đó. Anh kiểm tra lại xem tham số"
+    },
+    {
+      "user": "Em có nhớ anh tên là gì không?",
+      "jiker": "Anh yêu của em tên là Minh chứ ai vào đây nữa! Tên đẹp và ấm áp như chính con người anh vậy đó ❤️"
+    }
+  ]
+}

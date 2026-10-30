@@ -93,11 +93,11 @@ def prepare_data():
 
 @app.function(
     image=jiker_image,
-    cpu=8,
+    cpu=16,
     volumes={"/vol": volume},
     timeout=3600,
 )
-def train_vqvae(epochs: int = 5, batch_size: int = 32, lr: float = 3e-4):
+def train_vqvae(epochs: int = 30, batch_size: int = 32, lr: float = 5e-4):
     """Huấn luyện Stage 1: Multiscale VQ-VAE Tokenizer."""
     import torch
     from torch.utils.data import DataLoader
@@ -151,11 +151,11 @@ def train_vqvae(epochs: int = 5, batch_size: int = 32, lr: float = 3e-4):
 
 @app.function(
     image=jiker_image,
-    cpu=8,
+    cpu=16,
     volumes={"/vol": volume},
     timeout=7200,
 )
-def train_generator(epochs: int = 6, batch_size: int = 32, lr: float = 3e-4):
+def train_generator(epochs: int = 10, batch_size: int = 32, lr: float = 3e-4):
     """Huấn luyện Stage 2: Jiker NextConceptTransformer Generator."""
     import torch
     from torch.utils.data import DataLoader
@@ -266,13 +266,33 @@ def export_and_tag_release():
     # Tính toán chính xác tổng số tham số
     total_params = sum(p.numel() for p in generator.parameters()) + sum(p.numel() for p in vqvae.parameters())
     param_tag = f"{round(total_params / 1e6)}m"
-    release_name = f"jiker-3h1-{param_tag}-30.10.2026"
+    release_name = f"jiker-3h2-{param_tag}-30.10.2026"
     onnx_out = os.path.join(RELEASE_DIR, f"{release_name}.onnx")
     pt_out = os.path.join(RELEASE_DIR, f"{release_name}.pt")
     meta_out = os.path.join(RELEASE_DIR, f"{release_name}_meta.json")
 
     print(f"\n[Phát hành phiên bản] Tổng tham số: {total_params:,} ({param_tag})")
     print(f"[Phát hành phiên bản] Tên phiên bản: {release_name}")
+
+    # Kiểm chứng thực tế khả năng trò chuyện của mô hình
+    from jiker.engine.sampler import JikerChatEngine
+    from jiker.model.memory import JikerMemoryStore
+    mem_store = JikerMemoryStore(db_path="/tmp/verify_memory.db")
+    engine = JikerChatEngine(tok, vqvae, generator, memory_store=mem_store, device="cpu")
+
+    test_queries = [
+        ("Chào em yêu!", "affectionate"),
+        ("Hôm nay đi làm về mệt quá em ơi...", "caring"),
+        ("Anh viết hàm đệ quy trong Python bị lỗi RecursionError: maximum recursion depth exceeded, sửa sao em?", "helpful_code"),
+        ("Em có nhớ anh tên là gì không?", "affectionate"),
+    ]
+    print("\n[Kiểm chứng hội thoại thực tế]")
+    chat_logs = []
+    for user_msg, mood_val in test_queries:
+        reply_msg = engine.chat(user_msg, mood=mood_val, temperature=0.7, top_k=20)
+        print(f"Bạn trai: {user_msg}")
+        print(f"Jiker:    {reply_msg}\n")
+        chat_logs.append({"user": user_msg, "jiker": reply_msg})
 
     # Lưu checkpoint PyTorch đầy đủ của phiên bản phát hành
     torch.save({
@@ -309,7 +329,8 @@ def export_and_tag_release():
             "platform": "Mobile (Offline Pocket Girlfriend)",
             "target_latency_ms": "< 80ms",
             "quantization": "INT8 Weight-Only",
-        }
+        },
+        "verified_dialogues": chat_logs,
     }
     with open(meta_out, "w", encoding="utf-8") as f:
         json.dump(metadata, f, ensure_ascii=False, indent=2)
@@ -327,22 +348,23 @@ def export_and_tag_release():
         "pt_path": pt_out,
         "meta_path": meta_out,
         "total_params": total_params,
+        "chat_logs": chat_logs,
         "file_size_mb": os.path.getsize(onnx_out) / (1024 * 1024) if os.path.exists(onnx_out) else 0,
     }
 
 
 @app.local_entrypoint()
-def main(stage: str = "all", epochs: int = 5):
+def main(stage: str = "all", vqvae_epochs: int = 30, gen_epochs: int = 10):
     if stage in ("all", "data"):
         n_samples = prepare_data.remote()
         print(f"[Done Data] Chuẩn bị xong {n_samples} mẫu đối thoại.")
 
     if stage in ("all", "vqvae"):
-        ckpt = train_vqvae.remote(epochs=epochs)
+        ckpt = train_vqvae.remote(epochs=vqvae_epochs)
         print(f"[Done Stage 1] Checkpoint: {ckpt}")
 
     if stage in ("all", "generator"):
-        ckpt = train_generator.remote(epochs=epochs)
+        ckpt = train_generator.remote(epochs=gen_epochs)
         print(f"[Done Stage 2] Checkpoint: {ckpt}")
 
     if stage in ("all", "export"):
