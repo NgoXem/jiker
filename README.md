@@ -1,0 +1,95 @@
+# Jiker: Coarse-to-Fine Conversational & Reasoning AI for Mobile
+
+Jiker là kiến trúc mô hình sinh văn bản Coarse-to-Fine (từ ý niệm đến chi tiết) được phát triển dựa trên nguyên lý Next-Concept Modeling (NCM) từ nhóm nghiên cứu Đại học Stanford và Together AI. Mô hình hướng tới mục tiêu đồng hành, trò chuyện văn bản tự nhiên như người bạn gái và hỗ trợ suy luận/lập trình cơ bản, tối ưu hóa để chạy offline mượt mà trên thiết bị di động (Android / iOS).
+
+## Điểm cốt lõi về kiến trúc
+
+Khác với các mô hình Autoregressive (như GPT, Llama) sinh tuần tự từng từ một ($L$ bước lặp), Jiker nén chuỗi phản hồi thành phân cấp $K$ tầng mã rời rạc ($K \ll L$, thông thường $K = 8$ hoặc $12$ bước) thông qua bộ mã hóa lượng tử hóa vector thặng dư đa tỉ lệ (Multiscale Residual VQ-VAE).
+
+Ở mỗi tầng, Jiker dự đoán song song toàn bộ các mã rời rạc trong một lượt tính toán duy nhất:
+* Tầng thô (Level 0 - 2): Định hình tâm trạng, ý niệm chủ đạo (caring, playful, comforting) và bố cục câu trả lời.
+* Tầng trung gian (Level 3 - 5): Mở rộng khung ngữ nghĩa, cách xưng hô và các mệnh đề chính.
+* Tầng mịn (Level 6 - Final): Tinh chỉnh chi tiết ngữ pháp, trợ từ cảm thán và ký tự đặc biệt / emoji.
+
+Sau khi hoàn tất $K$ tầng, Decoder của VQ-VAE giải mã biểu diễn liên tục tích lũy thành câu văn bản hoàn chỉnh trong chưa đầy 80ms trên chip di động.
+
+## Cấu trúc dự án
+
+```
+jiker/
+├── configs/                  # Tham số cấu hình YAML cho tokenizer, generator và mobile
+├── data/
+│   ├── raw/                  # Dữ liệu đối thoại và văn bản huấn luyện thô
+│   └── processed/            # Bảng từ vựng và dữ liệu nhị phân đã tokenize
+├── jiker/
+│   ├── dataset.py            # DataLoaders cho Stage 1 và Stage 2
+│   ├── tokenizer/            # Phân hệ ngữ nghĩa & nén văn bản (Stage 1: VQ-VAE)
+│   │   ├── bpe.py            # Tokenizer BPE hỗ trợ tiếng Việt có dấu, emoji, code
+│   │   ├── quantizer.py      # Multiscale Residual Vector Quantizer (EMA, Nested Dropout)
+│   │   └── vqvae.py          # Kiến trúc Asymmetric VQ-VAE (Encoder 0-layer, Decoder 1-layer)
+│   ├── model/                # Phân hệ Generator Coarse-to-Fine (Stage 2: Transformer)
+│   │   ├── attention.py      # RoPE và Block-Diagonal Attention Mask
+│   │   ├── head.py           # Tied Codebook Head tính logit khoảng cách Euclidean
+│   │   └── generator.py      # Jiker NextConceptTransformer (Prefix-LM)
+│   ├── engine/               # Logic huấn luyện và suy luận
+│   │   ├── corruption.py     # Thuật toán Conditioning Corruption chống trôi lỗi
+│   │   ├── trainer_vqvae.py  # Vòng lặp train VQ-VAE Stage 1
+│   │   ├── trainer_generator.py # Vòng lặp train Generator Stage 2
+│   │   └── sampler.py        # Chat Engine tương tác & trực quan hóa từng bước nghĩ
+│   └── deploy/               # Đóng gói tối ưu hóa cho thiết bị di động
+│       ├── quantize.py       # Lượng tử hóa trọng số Linear sang INT8
+│       └── export_onnx.py    # Xuất đồ thị ONNX cho ONNX Runtime Mobile / NNAPI / CoreML
+├── tests/                    # Bộ kiểm thử đơn vị và kiểm thử tích hợp toàn bộ pipeline
+├── train.py                  # Kịch bản khởi chạy huấn luyện
+├── chat.py                   # Giao diện trò chuyện thử nghiệm qua dòng lệnh
+├── export.py                 # Kịch bản đóng gói và xuất mô hình mobile
+└── requirements.txt
+```
+
+## Phân công trách nhiệm nhóm 2 người
+
+* Thành viên A (Data & Tokenizer / Stage 1):
+  * Thu thập, làm sạch tập dữ liệu hội thoại tiếng Việt và code mẫu trong thư mục `data/`.
+  * Hoàn thiện BPE Tokenizer (`jiker/tokenizer/bpe.py`) và huấn luyện VQ-VAE (`jiker/engine/trainer_vqvae.py`).
+  * Mục tiêu nghiệm thu: Độ chính xác tái tạo văn bản trên tập kiểm thử đạt trên 99.8%.
+
+* Thành viên B (Generator, Training & Mobile Deploy / Stage 2):
+  * Tinh chỉnh kiến trúc Jiker Transformer (`jiker/model/generator.py`) và cơ chế Tied Codebook Head.
+  * Huấn luyện Generator có điều kiện tiền tố (Prefix-LM) với thuật toán Conditioning Corruption (`jiker/engine/trainer_generator.py`).
+  * Thực hiện lượng tử hóa INT8 và xuất mô hình sang ONNX (`jiker/deploy/`).
+
+## Hướng dẫn sử dụng
+
+### 1. Cài đặt môi trường
+
+```bash
+pip install -r requirements.txt
+```
+
+### 2. Huấn luyện VQ-VAE Tokenizer (Stage 1)
+
+```bash
+python train.py --stage vqvae --epochs 10 --batch-size 16
+```
+
+### 3. Huấn luyện Jiker Generator (Stage 2)
+
+```bash
+python train.py --stage generator --epochs 10 --batch-size 16
+```
+
+### 4. Trò chuyện thử nghiệm trên dòng lệnh
+
+Bật cờ `--show-thinking` để quan sát trực tiếp các bước chuyển tiếp từ concept thô sang câu trả lời chi tiết:
+
+```bash
+python chat.py --show-thinking --mood caring
+```
+
+### 5. Xuất mô hình chạy trên điện thoại (INT8 ONNX)
+
+```bash
+python export.py --quant int8 --output jiker_mobile_int8.onnx
+```
+
+File ONNX sau khi lượng tử hóa có thể nạp trực tiếp vào ứng dụng Android (sử dụng ONNX Runtime với NNAPI Execution Provider) hoặc iOS (sử dụng CoreML Execution Provider) để suy luận cục bộ hoàn toàn không cần kết nối mạng.

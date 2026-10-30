@@ -1,0 +1,25 @@
+# Cấu hình Tokenizer VQ-VAE (Giai đoạn 1)
+# Nén chuỗi văn bản mục tiêu L=64 tokens thành K=8 tầng concept rời rạc
+task: "jiker_vqvae"
+
+vocab:
+  vocab_size: 4096       # Kích thước từ vựng BPE tiếng Việt + ký tự code
+  pad_token_id: 0
+  eos_token_id: 1
+  unk_token_id: 2
+
+vqvae:
+  embed_dim: 256         # Chiều vector latent d
+  target_length: 64      # Độ dài câu đích L
+  levels: [1, 4, 8, 16, 24, 32, 48, 64] # Lịch trình K=8 tầng phân cấp
+  codebook_size: 2048    # Kích thước codebook rời rạc cho mỗi tầng
+  commitment_cost: 0.25  # Hệ số beta cho commitment loss
+  ema_decay: 0.99        # Hệ số cập nhật trọng số codebook theo EMA
+  nested_dropout: 0.5    # Xác suất drop các tầng mịn khi train để ép tầng thô học ý niệm
+  groupnorm_groups: 8    # Số nhóm GroupNorm (affine=False)
+
+decoder:
+  n_layers: 1            # 1 Transformer Block siêu nhẹ giải mã
+  n_heads: 4
+  hidden_dim: 256
+  dropout: 0.1

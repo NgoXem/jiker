@@ -1,0 +1,13 @@
+# Cấu hình xuất mô hình sang thiết bị di động (Mobile Deployment)
+target_platform: "mobile" # onnx / executorch / coreml
+
+quantization:
+  enabled: true
+  mode: "int8_weight_only" # hoặc int4_awq
+  block_size: 32
+
+optimization:
+  fuse_layers: true
+  constant_folding: true
+  export_format: "onnx"    # onnx hỗ trợ cả Android (ONNX Runtime Mobile) và iOS
+  output_filename: "jiker_mobile_int8.onnx"

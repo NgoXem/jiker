@@ -1,0 +1,26 @@
+# Cấu hình Jiker Next-Concept Transformer Generator (Giai đoạn 2)
+task: "jiker_generator"
+
+model:
+  n_layers: 8            # 8 Transformer blocks (đủ mạnh cho 30M-50M mobile, tăng lên 12 cho 120M)
+  n_heads: 8
+  hidden_dim: 512
+  prefix_length: 128     # Chiều dài prompt/ngữ cảnh chat (lịch sử trò chuyện)
+  dropout: 0.1
+  rope_base: 10000       # Rotary Position Embedding
+  tie_codebook_heads: true # Tied head tiết kiệm RAM
+
+training:
+  batch_size: 16
+  lr: 3.0e-4
+  warmup_steps: 200
+  max_steps: 5000
+  corruption_start: 0.40 # Tỷ lệ nhiễu mã tầng thô (40%)
+  corruption_end: 0.05   # Tỷ lệ nhiễu mã tầng mịn (5%)
+  loss_alpha: 0.5        # alpha = 0.5 cân bằng trọng số giữa các tầng mã
+
+sampling:
+  temperature: 0.8
+  top_k: 20
+  top_p: 0.9
+  cfg_scale: 0.5         # Classifier-free guidance giúp câu văn bám chặt cảm xúc

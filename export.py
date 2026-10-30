@@ -1,0 +1,68 @@
+"""
+Entrypoint Xuất mô hình Jiker sang thiết bị di động (ONNX & INT8 Quantization):
+Cách dùng:
+  python export.py --quant int8 --output jiker_mobile_int8.onnx
+"""
+
+import argparse
+import os
+import torch
+
+from jiker.tokenizer.bpe import VietnameseBPETokenizer
+from jiker.tokenizer.vqvae import MultiscaleVQVAE
+from jiker.model.generator import JikerNextConceptTransformer
+from jiker.deploy.quantize import quantize_model_weights
+from jiker.deploy.export_onnx import export_to_onnx
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Đóng gói Jiker lên thiết bị di động")
+    parser.add_argument("--quant", choices=["none", "int8"], default="int8", help="Lượng tử hóa")
+    parser.add_argument("--output", type=str, default="jiker_mobile.onnx", help="Đường dẫn file xuất")
+    parser.add_argument("--vocab-path", type=str, default="data/processed/bpe_vocab.json")
+    parser.add_argument("--vqvae-ckpt", type=str, default="checkpoints/tokenizer_vqvae.pt")
+    parser.add_argument("--generator-ckpt", type=str, default="checkpoints/jiker_generator.pt")
+    return parser.parse_args()
+
+def main():
+    args = parse_args()
+    tokenizer = VietnameseBPETokenizer(args.vocab_path if os.path.exists(args.vocab_path) else None)
+
+    levels = [1, 4, 8, 16, 24, 32, 48, 64]
+    embed_dim = 128
+    hidden_dim = 256
+    prefix_length = 64
+    target_length = 64
+
+    vqvae = MultiscaleVQVAE(
+        vocab_size=len(tokenizer),
+        target_length=target_length,
+        embed_dim=embed_dim,
+        levels=levels,
+        codebook_size=512,
+    )
+    if os.path.exists(args.vqvae_ckpt):
+        ckpt = torch.load(args.vqvae_ckpt, map_location="cpu")
+        vqvae.load_state_dict(ckpt["model_state_dict"])
+
+    generator = JikerNextConceptTransformer(
+        vqvae=vqvae,
+        n_layers=4,
+        n_heads=4,
+        hidden_dim=hidden_dim,
+        prefix_length=prefix_length,
+    )
+    if os.path.exists(args.generator_ckpt):
+        ckpt = torch.load(args.generator_ckpt, map_location="cpu")
+        generator.load_state_dict(ckpt["generator_state_dict"])
+
+    # Lượng tử hóa INT8 nếu được yêu cầu
+    if args.quant == "int8":
+        print("[Lượng tử hóa] Đang nén trọng số Jiker sang INT8...")
+        generator = quantize_model_weights(generator)
+
+    # Xuất ra ONNX
+    export_to_onnx(generator, vqvae, output_path=args.output)
+    print(f"\n>>> Hoàn tất! Bạn có thể nạp file '{args.output}' vào ONNX Runtime Mobile trên Android/iOS.")
+
+if __name__ == "__main__":
+    main()
