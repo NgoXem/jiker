@@ -23,6 +23,7 @@ def parse_args():
     parser.add_argument("--vocab-path", type=str, default="data/processed/bpe_vocab.json")
     parser.add_argument("--vqvae-ckpt", type=str, default="checkpoints/tokenizer_vqvae.pt")
     parser.add_argument("--generator-ckpt", type=str, default="checkpoints/jiker_generator.pt")
+    parser.add_argument("--prompt", type=str, default=None, help="Gửi một câu prompt duy nhất và thoát")
     return parser.parse_args()
 
 def main():
@@ -74,7 +75,7 @@ def main():
         codebook_size=codebook_size,
     )
     if vqvae_state is not None:
-        vqvae.load_state_dict(vqvae_state)
+        vqvae.load_state_dict(vqvae_state, strict=False)
 
     generator = JikerNextConceptTransformer(
         vqvae=vqvae,
@@ -84,7 +85,7 @@ def main():
         prefix_length=prefix_length,
     )
     if gen_state is not None:
-        generator.load_state_dict(gen_state)
+        generator.load_state_dict(gen_state, strict=False)
 
     from jiker.model.memory import JikerMemoryStore
     memory = JikerMemoryStore(db_path="data/jiker_memory.db")
@@ -93,6 +94,19 @@ def main():
 
     print("Jiker - Bạn gái ảo trong tầm tay (Next-Concept Modeling)")
     print(f"Thiết bị: {args.device} | Tâm trạng: {args.mood} | Chế độ nghĩ: {'BẬT' if args.show_thinking else 'TẮT'} | Ký ức: BẬT")
+
+    if args.prompt:
+        print(f"\nBạn: {args.prompt}")
+        reply = engine.chat(
+            user_message=args.prompt,
+            mood=args.mood,
+            temperature=args.temp,
+            top_k=args.top_k,
+            show_thinking=args.show_thinking,
+        )
+        print(f"Jiker: {reply}")
+        return
+
     print("Nhập 'exit' hoặc 'quit' để kết thúc trò chuyện.")
 
     while True:
