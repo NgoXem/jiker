@@ -60,10 +60,13 @@ def main():
         ckpt = torch.load(args.generator_ckpt, map_location=args.device)
         generator.load_state_dict(ckpt["generator_state_dict"])
 
-    engine = JikerChatEngine(tokenizer, vqvae, generator, device=args.device)
+    from jiker.model.memory import JikerMemoryStore
+    memory = JikerMemoryStore(db_path="data/jiker_memory.db")
+
+    engine = JikerChatEngine(tokenizer, vqvae, generator, memory_store=memory, device=args.device)
 
     print("Jiker - Bạn gái ảo trong tầm tay (Next-Concept Modeling)")
-    print(f"Thiết bị: {args.device} | Tâm trạng: {args.mood} | Chế độ nghĩ: {'BẬT' if args.show_thinking else 'TẮT'}")
+    print(f"Thiết bị: {args.device} | Tâm trạng: {args.mood} | Chế độ nghĩ: {'BẬT' if args.show_thinking else 'TẮT'} | Ký ức: BẬT")
     print("Nhập 'exit' hoặc 'quit' để kết thúc trò chuyện.")
 
     while True:

@@ -9,6 +9,7 @@ from typing import Tuple, List, Optional
 from jiker.tokenizer.bpe import VietnameseBPETokenizer
 from jiker.tokenizer.vqvae import MultiscaleVQVAE
 from jiker.model.generator import JikerNextConceptTransformer
+from jiker.model.memory import JikerMemoryStore
 
 class JikerChatEngine:
     def __init__(
@@ -16,14 +17,31 @@ class JikerChatEngine:
         tokenizer: VietnameseBPETokenizer,
         vqvae: MultiscaleVQVAE,
         generator: JikerNextConceptTransformer,
+        memory_store: Optional[JikerMemoryStore] = None,
         device: str = "cpu"
     ):
         self.tokenizer = tokenizer
         self.vqvae = vqvae.to(device).eval()
         self.generator = generator.to(device).eval()
+        self.memory_store = memory_store
         self.device = device
         self.prefix_length = generator.prefix_length
         self.pad_id = tokenizer.pad_token_id
+
+    def _auto_learn_facts(self, user_text: str):
+        """Tự động trích xuất các sự thật người dùng chia sẻ vào ký ức."""
+        if not self.memory_store:
+            return
+        lower = user_text.lower()
+        if "anh tên là " in lower:
+            name = user_text[lower.find("anh tên là ") + 11:].split(".")[0].split(",")[0].strip()
+            self.memory_store.remember_fact("tên", name)
+        elif "tên anh là " in lower:
+            name = user_text[lower.find("tên anh là ") + 11:].split(".")[0].split(",")[0].strip()
+            self.memory_store.remember_fact("tên", name)
+        if "anh thích " in lower:
+            fav = user_text[lower.find("anh thích ") + 10:].split(".")[0].split(",")[0].strip()
+            self.memory_store.remember_fact("sở thích", fav)
 
     def chat(
         self,
@@ -33,8 +51,14 @@ class JikerChatEngine:
         top_k: int = 20,
         show_thinking: bool = False,
     ) -> str:
-        """Gửi tin nhắn và nhận phản hồi từ Jiker."""
-        prompt_text = f"[{mood}] <user> {user_message} <jiker>"
+        """Gửi tin nhắn và nhận phản hồi từ Jiker có tích hợp ký ức."""
+        self._auto_learn_facts(user_message)
+
+        if self.memory_store:
+            prompt_text = self.memory_store.build_context_prefix(user_message, current_mood=mood)
+        else:
+            prompt_text = f"[{mood}] <user> {user_message} <jiker>"
+
         tokens = self.tokenizer.encode(prompt_text, add_eos=False)
 
         # Pad prefix
@@ -59,5 +83,10 @@ class JikerChatEngine:
                 print(f"  > Bước {step+1} (Level {self.generator.levels[step]} codes): {text_step[:50]}...")
             print()
 
-        reply_text = self.tokenizer.decode(final_tokens[0].tolist())
-        return reply_text.strip()
+        reply_text = self.tokenizer.decode(final_tokens[0].tolist()).strip()
+
+        # Lưu lại lượt chat vào ký ức
+        if self.memory_store and reply_text:
+            self.memory_store.record_turn(user_message, reply_text, mood)
+
+        return reply_text
