@@ -3,6 +3,9 @@ Kiểm thử Unit Test cho hệ thống Ký ức Cục bộ (On-Device Memory St
 """
 
 import os
+import sys
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
 from jiker.model.memory import JikerMemoryStore
 
 def test_memory_store():

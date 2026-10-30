@@ -6,6 +6,10 @@ Bổ sung test regression:
 - Learned query dùng chung cho cả hai đường
 """
 
+import os
+import sys
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
 import torch
 from jiker.tokenizer.vqvae import MultiscaleVQVAE
 from jiker.model.generator import JikerNextConceptTransformer
