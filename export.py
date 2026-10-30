@@ -31,31 +31,57 @@ def main():
 
     levels = [1, 4, 8, 16, 24, 32, 48, 64]
     embed_dim = 128
-    hidden_dim = 256
+    hidden_dim = 512
     prefix_length = 64
     target_length = 64
+    codebook_size = 1024
+    n_layers = 8
+    n_heads = 8
+
+    # Tự động đồng bộ cấu hình mạng từ checkpoint
+    vqvae_state = None
+    if os.path.exists(args.vqvae_ckpt):
+        vq_data = torch.load(args.vqvae_ckpt, map_location="cpu")
+        vqvae_state = vq_data.get("model_state_dict", vq_data)
+        if "embed_dim" in vq_data:
+            embed_dim = vq_data["embed_dim"]
+        if "levels" in vq_data:
+            levels = vq_data["levels"]
+        if "vq.embeddings.0.weight" in vqvae_state:
+            codebook_size = vqvae_state["vq.embeddings.0.weight"].shape[0]
+
+    gen_state = None
+    if os.path.exists(args.generator_ckpt):
+        gen_data = torch.load(args.generator_ckpt, map_location="cpu")
+        gen_state = gen_data.get("generator_state_dict", gen_data)
+        if "hidden_dim" in gen_data:
+            hidden_dim = gen_data["hidden_dim"]
+            n_heads = max(4, hidden_dim // 64)
+        if "prefix_length" in gen_data:
+            prefix_length = gen_data["prefix_length"]
+        block_indices = {int(k.split(".")[1]) for k in gen_state.keys() if k.startswith("blocks.")}
+        if block_indices:
+            n_layers = max(block_indices) + 1
 
     vqvae = MultiscaleVQVAE(
         vocab_size=len(tokenizer),
         target_length=target_length,
         embed_dim=embed_dim,
         levels=levels,
-        codebook_size=512,
+        codebook_size=codebook_size,
     )
-    if os.path.exists(args.vqvae_ckpt):
-        ckpt = torch.load(args.vqvae_ckpt, map_location="cpu")
-        vqvae.load_state_dict(ckpt["model_state_dict"])
+    if vqvae_state is not None:
+        vqvae.load_state_dict(vqvae_state)
 
     generator = JikerNextConceptTransformer(
         vqvae=vqvae,
-        n_layers=4,
-        n_heads=4,
+        n_layers=n_layers,
+        n_heads=n_heads,
         hidden_dim=hidden_dim,
         prefix_length=prefix_length,
     )
-    if os.path.exists(args.generator_ckpt):
-        ckpt = torch.load(args.generator_ckpt, map_location="cpu")
-        generator.load_state_dict(ckpt["generator_state_dict"])
+    if gen_state is not None:
+        generator.load_state_dict(gen_state)
 
     # Lượng tử hóa INT8 nếu được yêu cầu
     if args.quant == "int8":
