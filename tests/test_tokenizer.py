@@ -46,6 +46,18 @@ def test_bpe_roundtrip():
     assert len(tok) > len(tok.special_tokens) + 256, (
         f"BPE không học merge nào: vocab={len(tok)}"
     )
+
+    # Save/load phải roundtrip chuẩn xác (regression cho bug unpack tuple trong save)
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as f:
+        path = f.name
+    tok.save(path)
+    tok2 = VietnameseBPETokenizer(path)
+    assert len(tok2) == len(tok), "Sai số lượng token sau khi load"
+    for text in sample_texts:
+        assert tok2.encode(text) == tok.encode(text), f"Encode lệch sau load: {text!r}"
+        assert tok2.decode(tok2.encode(text)) == text
+    print("[BPE Test] Save/load roundtrip: OK")
     print("[BPE Test] Roundtrip + special tokens + merges: OK")
 
 

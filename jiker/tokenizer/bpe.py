@@ -248,7 +248,8 @@ class VietnameseBPETokenizer:
                 str(idx): list(b) for idx, b in self.vocab.items()
             },
             "merges": [
-                [list(a), list(b)] for (a, b) in sorted(
+                [list(pair[0]), list(pair[1])]
+                for pair, _rank in sorted(
                     self.merges.items(), key=lambda kv: kv[1]
                 )
             ],
