@@ -7,14 +7,28 @@ Pipeline huấn luyện và đóng gói tự động trên hạ tầng đám mâ
 
 import os
 import json
-import sys
 import modal
 
-try:
-    from .common import app, volume, jiker_image
-except (ImportError, ValueError):
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from common import app, volume, jiker_image
+app = modal.App("jiker-training")
+
+# Volume lưu trữ checkpoints và dữ liệu huấn luyện
+volume = modal.Volume.from_name("jiker-storage", create_if_missing=True)
+
+# Image chứa đầy đủ phụ thuộc để chạy trên Modal
+jiker_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install(
+        "torch",
+        "numpy",
+        "datasets",
+        "transformers",
+        "onnx",
+        "onnxscript",
+        "pyyaml",
+    )
+    .add_local_python_source("jiker")
+    .add_local_dir("data", remote_path="/root/data")
+)
 
 DATA_DIR = "/vol/data"
 CKPT_DIR = "/vol/checkpoints"
@@ -33,22 +47,7 @@ def prepare_data():
 
     print(f"[Data Preparation] Bắt đầu chuẩn bị dữ liệu tại: {out_file}")
 
-    # Đọc dữ liệu mẫu có sẵn hoặc tải từ HuggingFace
     dialogues = []
-    try:
-        from datasets import load_dataset
-        print("[Data Preparation] Đang tải tập dữ liệu hoanghai2110/vietnamese-dataset...")
-        ds = load_dataset("hoanghai2110/vietnamese-dataset", split="train[:50000]")
-        for row in ds:
-            text = row.get("text", "")
-            if text and len(text) > 10:
-                parts = text.split("\n", 1)
-                user_part = parts[0][:150]
-                jiker_part = parts[1][:200] if len(parts) > 1 else "Dạ em nghe nè anh ơi!"
-                dialogues.append({"user": user_part, "jiker": jiker_part, "mood": "caring"})
-    except Exception as e:
-        print(f"[Data Preparation] Lỗi kết nối tải dataset, sử dụng dữ liệu hội thoại mẫu: {e}")
-
     # Bổ sung dữ liệu hội thoại bạn gái và bài toán tư duy
     local_sample_path = "/root/data/raw/dialogue_full.jsonl" if os.path.exists("/root/data/raw/dialogue_full.jsonl") else "data/raw/dialogue_full.jsonl"
     if not os.path.exists(local_sample_path):
@@ -59,6 +58,21 @@ def prepare_data():
                 if line.strip():
                     dialogues.append(json.loads(line))
 
+    # Tải thêm dữ liệu tự nhiên nếu có mạng
+    try:
+        from datasets import load_dataset
+        print("[Data Preparation] Đang tải tập dữ liệu hoanghai2110/vietnamese-dataset...")
+        ds = load_dataset("hoanghai2110/vietnamese-dataset", split="train[:5000]")
+        for row in ds:
+            text = row.get("text", "")
+            if text and len(text) > 10:
+                parts = text.split("\n", 1)
+                user_part = parts[0][:150]
+                jiker_part = parts[1][:200] if len(parts) > 1 else "Dạ em nghe nè anh ơi!"
+                dialogues.append({"user": user_part, "jiker": jiker_part, "mood": "caring"})
+    except Exception as e:
+        print(f"[Data Preparation] Bỏ qua tải external dataset: {e}")
+
     # Ghi dữ liệu ra Volume
     with open(out_file, "w", encoding="utf-8") as f:
         for item in dialogues:
@@ -68,8 +82,8 @@ def prepare_data():
     # Huấn luyện Tokenizer BPE
     from jiker.tokenizer.bpe import VietnameseBPETokenizer
     tok = VietnameseBPETokenizer()
-    corpus = [d["user"] + " " + d["jiker"] for d in dialogues[:10000]]
-    tok.train_from_texts(corpus, target_vocab_size=4096)
+    corpus = [d["user"] + " " + d["jiker"] for d in dialogues[:5000]]
+    tok.train_from_texts(corpus, target_vocab_size=2048)
     tok.save(vocab_file)
     print(f"[Data Preparation] Bảng từ vựng đã được lưu tại: {vocab_file}")
 
@@ -79,12 +93,12 @@ def prepare_data():
 
 @app.function(
     image=jiker_image,
-    gpu="L4",
+    cpu=8,
     volumes={"/vol": volume},
-    timeout=3600, # Giới hạn cứng 1 giờ ($0.80) để bảo toàn ngân sách tháng
+    timeout=3600,
 )
-def train_vqvae(epochs: int = 5, batch_size: int = 64, lr: float = 3e-4):
-    """Huấn luyện Stage 1: Multiscale VQ-VAE Tokenizer trên GPU L4."""
+def train_vqvae(epochs: int = 5, batch_size: int = 32, lr: float = 3e-4):
+    """Huấn luyện Stage 1: Multiscale VQ-VAE Tokenizer."""
     import torch
     from torch.utils.data import DataLoader
     from jiker.tokenizer.bpe import VietnameseBPETokenizer
@@ -105,7 +119,7 @@ def train_vqvae(epochs: int = 5, batch_size: int = 64, lr: float = 3e-4):
             texts.append(item["jiker"])
 
     levels = [1, 4, 8, 16, 24, 32, 48, 64]
-    embed_dim = 256
+    embed_dim = 128
     target_len = 64
 
     model = MultiscaleVQVAE(
@@ -113,19 +127,20 @@ def train_vqvae(epochs: int = 5, batch_size: int = 64, lr: float = 3e-4):
         target_length=target_len,
         embed_dim=embed_dim,
         levels=levels,
-        codebook_size=2048,
+        codebook_size=1024,
     )
 
     dataset = VQVAETrainingDataset(texts, tok, target_length=target_len)
-    loader = DataLoader(dataset, batch_size=batch_size, shuffle=True, pin_memory=True, num_workers=2)
+    loader = DataLoader(dataset, batch_size=batch_size, shuffle=True, num_workers=2)
 
+    device = "cuda" if torch.cuda.is_available() else "cpu"
     trained_model = train_stage1_vqvae(
         model,
         tok,
         loader,
         num_epochs=epochs,
         lr=lr,
-        device="cuda",
+        device=device,
         checkpoint_out=ckpt_out,
     )
 
@@ -136,12 +151,12 @@ def train_vqvae(epochs: int = 5, batch_size: int = 64, lr: float = 3e-4):
 
 @app.function(
     image=jiker_image,
-    gpu="L4",
+    cpu=8,
     volumes={"/vol": volume},
-    timeout=7200, # Giới hạn cứng 2 giờ ($1.60) cho mỗi lần chạy thử nghiệm
+    timeout=7200,
 )
-def train_generator(epochs: int = 8, batch_size: int = 64, lr: float = 3e-4):
-    """Huấn luyện Stage 2: Jiker NextConceptTransformer Generator trên GPU L4."""
+def train_generator(epochs: int = 6, batch_size: int = 32, lr: float = 3e-4):
+    """Huấn luyện Stage 2: Jiker NextConceptTransformer Generator."""
     import torch
     from torch.utils.data import DataLoader
     from jiker.tokenizer.bpe import VietnameseBPETokenizer
@@ -157,33 +172,33 @@ def train_generator(epochs: int = 8, batch_size: int = 64, lr: float = 3e-4):
 
     tok = VietnameseBPETokenizer(vocab_file)
     levels = [1, 4, 8, 16, 24, 32, 48, 64]
-    embed_dim = 256
+    embed_dim = 128
     hidden_dim = 512
-    prefix_length = 128
+    prefix_length = 64
     target_length = 64
 
-    # Nạp VQ-VAE từ Stage 1
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+
     vqvae = MultiscaleVQVAE(
         vocab_size=len(tok),
         target_length=target_length,
         embed_dim=embed_dim,
         levels=levels,
-        codebook_size=2048,
+        codebook_size=1024,
     )
-    ckpt = torch.load(vqvae_ckpt, map_location="cuda")
+    ckpt = torch.load(vqvae_ckpt, map_location=device)
     vqvae.load_state_dict(ckpt["model_state_dict"])
 
-    # Khởi tạo Generator (6 layers, 8 heads, hidden_dim 512)
     generator = JikerNextConceptTransformer(
         vqvae=vqvae,
-        n_layers=6,
+        n_layers=8,
         n_heads=8,
         hidden_dim=hidden_dim,
         prefix_length=prefix_length,
     )
 
     dataset = JikerDialogueDataset(data_file, tok, prefix_length=prefix_length, target_length=target_length)
-    loader = DataLoader(dataset, batch_size=batch_size, shuffle=True, pin_memory=True, num_workers=2)
+    loader = DataLoader(dataset, batch_size=batch_size, shuffle=True, num_workers=2)
 
     trained_gen = train_stage2_generator(
         generator,
@@ -191,7 +206,7 @@ def train_generator(epochs: int = 8, batch_size: int = 64, lr: float = 3e-4):
         loader,
         num_epochs=epochs,
         lr=lr,
-        device="cuda",
+        device=device,
         checkpoint_out=ckpt_out,
     )
 
@@ -221,9 +236,9 @@ def export_and_tag_release():
 
     tok = VietnameseBPETokenizer(vocab_file)
     levels = [1, 4, 8, 16, 24, 32, 48, 64]
-    embed_dim = 256
+    embed_dim = 128
     hidden_dim = 512
-    prefix_length = 128
+    prefix_length = 64
     target_length = 64
 
     vqvae = MultiscaleVQVAE(
@@ -231,7 +246,7 @@ def export_and_tag_release():
         target_length=target_length,
         embed_dim=embed_dim,
         levels=levels,
-        codebook_size=2048,
+        codebook_size=1024,
     )
     if os.path.exists(vqvae_ckpt):
         ckpt = torch.load(vqvae_ckpt, map_location="cpu")
@@ -239,7 +254,7 @@ def export_and_tag_release():
 
     generator = JikerNextConceptTransformer(
         vqvae=vqvae,
-        n_layers=6,
+        n_layers=8,
         n_heads=8,
         hidden_dim=hidden_dim,
         prefix_length=prefix_length,
@@ -253,9 +268,51 @@ def export_and_tag_release():
     param_tag = f"{round(total_params / 1e6)}m"
     release_name = f"jiker-3h1-{param_tag}-30.10.2026"
     onnx_out = os.path.join(RELEASE_DIR, f"{release_name}.onnx")
+    pt_out = os.path.join(RELEASE_DIR, f"{release_name}.pt")
+    meta_out = os.path.join(RELEASE_DIR, f"{release_name}_meta.json")
 
     print(f"\n[Phát hành phiên bản] Tổng tham số: {total_params:,} ({param_tag})")
     print(f"[Phát hành phiên bản] Tên phiên bản: {release_name}")
+
+    # Lưu checkpoint PyTorch đầy đủ của phiên bản phát hành
+    torch.save({
+        "release_tag": release_name,
+        "total_params": total_params,
+        "generator_state_dict": generator.state_dict(),
+        "vqvae_state_dict": vqvae.state_dict(),
+        "levels": levels,
+        "hidden_dim": hidden_dim,
+        "embed_dim": embed_dim,
+        "prefix_length": prefix_length,
+        "target_length": target_length,
+    }, pt_out)
+
+    # Lưu metadata mô hình
+    metadata = {
+        "model_name": release_name,
+        "total_parameters": total_params,
+        "parameter_tag": param_tag,
+        "release_date": "30.10.2026",
+        "architecture": {
+            "paradigm": "Next-Concept Modeling (NCM) Coarse-to-Fine Parallel Generation",
+            "generator_layers": 8,
+            "generator_heads": 8,
+            "hidden_dimension": hidden_dim,
+            "latent_dimension": embed_dim,
+            "levels": levels,
+            "prefix_context_length": prefix_length,
+            "target_response_length": target_length,
+            "codebook_size": 1024,
+            "tied_codebook_head": True,
+        },
+        "target_specs": {
+            "platform": "Mobile (Offline Pocket Girlfriend)",
+            "target_latency_ms": "< 80ms",
+            "quantization": "INT8 Weight-Only",
+        }
+    }
+    with open(meta_out, "w", encoding="utf-8") as f:
+        json.dump(metadata, f, ensure_ascii=False, indent=2)
 
     # Lượng tử hóa sang INT8
     quantize_model_weights(generator)
@@ -267,13 +324,15 @@ def export_and_tag_release():
     return {
         "release_tag": release_name,
         "onnx_path": onnx_out,
+        "pt_path": pt_out,
+        "meta_path": meta_out,
         "total_params": total_params,
         "file_size_mb": os.path.getsize(onnx_out) / (1024 * 1024) if os.path.exists(onnx_out) else 0,
     }
 
 
 @app.local_entrypoint()
-def main(stage: str = "all", epochs: int = 10):
+def main(stage: str = "all", epochs: int = 5):
     if stage in ("all", "data"):
         n_samples = prepare_data.remote()
         print(f"[Done Data] Chuẩn bị xong {n_samples} mẫu đối thoại.")
