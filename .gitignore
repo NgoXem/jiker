@@ -25,7 +25,14 @@ checkpoints/
 *.pt
 *.pth
 *.onnx
+*.onnx.data
 *.pte
+*.bin
+*.data
+
+# Local Database & SQLite
+*.db
+*.sqlite3
 
 # Test runs & Temporary data
 test_run/

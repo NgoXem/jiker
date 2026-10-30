@@ -98,4 +98,18 @@ Xuất định dạng ExecuTorch (đồ thị nhị phân native của Meta cho 
 python export.py --format executorch --quant int8 --output jiker_mobile_int8.pte
 ```
 
-File sau khi lượng tử hóa INT8 chỉ nặng khoảng 35MB–40MB, có thể nạp trực tiếp vào ứng dụng di động để suy luận cục bộ hoàn toàn không cần kết nối mạng.
+### 6. Pipeline huấn luyện trên đám mây Modal
+
+Pipeline tự động toàn trình quản lý ngân sách tháng, huấn luyện và đóng gói:
+```bash
+# Huấn luyện VQ-VAE (Giai đoạn 1)
+modal run modal/run_pipeline.py --stage vqvae --epochs 5
+
+# Huấn luyện Generator (Giai đoạn 2)
+modal run modal/run_pipeline.py --stage generator --epochs 6
+
+# Đóng gói và phát hành phiên bản di động
+modal run modal/run_pipeline.py --stage export
+```
+
+Phiên bản phát hành chính thức hiện tại: `jiker-3h1-30m-30.10.2026` (xem chi tiết tại `releases/README.md`).

@@ -150,9 +150,13 @@ class JikerNextConceptTransformer(nn.Module):
         mask_0 = torch.zeros(1, 1, P + l_0, P + l_0, device=dev)
         mask_0[:, :, :P, P:] = float('-inf')
 
+        # Căn chỉnh vị trí RoPE đúng với vị trí trong Block-Diagonal mask
+        step_cos_0 = torch.cat([self.rope_cos[:P], self.rope_cos[P : P + l_0]], dim=0)
+        step_sin_0 = torch.cat([self.rope_sin[:P], self.rope_sin[P : P + l_0]], dim=0)
+
         h_0 = x_0
         for block in self.blocks:
-            h_0 = block(h_0, attn_mask=mask_0, rope_cos=self.rope_cos, rope_sin=self.rope_sin)
+            h_0 = block(h_0, attn_mask=mask_0, rope_cos=step_cos_0, rope_sin=step_sin_0)
         h_0 = self.norm_out(h_0)
 
         logits_0 = self.heads[0](h_0[:, P:, :])
@@ -178,9 +182,14 @@ class JikerNextConceptTransformer(nn.Module):
             mask_k = torch.zeros(1, 1, P + l_k, P + l_k, device=dev)
             mask_k[:, :, :P, P:] = float('-inf')
 
+            # Đồng bộ lát cắt tần số RoPE theo vị trí tuyệt đối của tầng k
+            offset = P + sum(self.levels[:k])
+            step_cos_k = torch.cat([self.rope_cos[:P], self.rope_cos[offset : offset + l_k]], dim=0)
+            step_sin_k = torch.cat([self.rope_sin[:P], self.rope_sin[offset : offset + l_k]], dim=0)
+
             h_step = x_k
             for block in self.blocks:
-                h_step = block(h_step, attn_mask=mask_k, rope_cos=self.rope_cos, rope_sin=self.rope_sin)
+                h_step = block(h_step, attn_mask=mask_k, rope_cos=step_cos_k, rope_sin=step_sin_k)
             h_step = self.norm_out(h_step)
 
             logits_k = self.heads[k](h_step[:, P:, :])

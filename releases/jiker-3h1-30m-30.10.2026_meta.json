@@ -1,0 +1,32 @@
+{
+  "model_name": "jiker-3h1-30m-30.10.2026",
+  "total_parameters": 29758728,
+  "parameter_tag": "30m",
+  "release_date": "30.10.2026",
+  "architecture": {
+    "paradigm": "Next-Concept Modeling (NCM) Coarse-to-Fine Parallel Generation",
+    "generator_layers": 8,
+    "generator_heads": 8,
+    "hidden_dimension": 512,
+    "latent_dimension": 128,
+    "levels": [
+      1,
+      4,
+      8,
+      16,
+      24,
+      32,
+      48,
+      64
+    ],
+    "prefix_context_length": 64,
+    "target_response_length": 64,
+    "codebook_size": 1024,
+    "tied_codebook_head": true
+  },
+  "target_specs": {
+    "platform": "Mobile (Offline Pocket Girlfriend)",
+    "target_latency_ms": "< 80ms",
+    "quantization": "INT8 Weight-Only"
+  }
+}
