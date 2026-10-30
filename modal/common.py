@@ -24,4 +24,5 @@ jiker_image = (
         "pyyaml",
     )
     .add_local_python_source("jiker")
+    .add_local_dir("data", remote_path="/root/data")
 )

@@ -50,7 +50,9 @@ def prepare_data():
         print(f"[Data Preparation] Lỗi kết nối tải dataset, sử dụng dữ liệu hội thoại mẫu: {e}")
 
     # Bổ sung dữ liệu hội thoại bạn gái và bài toán tư duy
-    local_sample_path = "data/raw/dialogue_sample.jsonl"
+    local_sample_path = "/root/data/raw/dialogue_full.jsonl" if os.path.exists("/root/data/raw/dialogue_full.jsonl") else "data/raw/dialogue_full.jsonl"
+    if not os.path.exists(local_sample_path):
+        local_sample_path = "/root/data/raw/dialogue_sample.jsonl" if os.path.exists("/root/data/raw/dialogue_sample.jsonl") else "data/raw/dialogue_sample.jsonl"
     if os.path.exists(local_sample_path):
         with open(local_sample_path, "r", encoding="utf-8") as f:
             for line in f:
