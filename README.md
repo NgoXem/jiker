@@ -17,6 +17,7 @@ Sau khi hoàn tất $K$ tầng, Decoder của VQ-VAE giải mã biểu diễn li
 
 * [docs/architecture.md](docs/architecture.md) — Kiến trúc chi tiết + **nhật ký sửa lỗi kiến trúc** (5 lỗi nghiêm trọng đã sửa, kèm test regression cho từng lỗi).
 * [docs/training.md](docs/training.md) — Quy trình huấn luyện 2 giai đoạn, tham số cấu hình, tiêu chí nghiệm thu (recon ≥ 99.8%) và số liệu tham chiếu từ bản NCM tiếng Việt đã huấn luyện thực tế.
+* [docs/results.md](docs/results.md) — **Kết quả train thật sau khi vá**: Stage 1 đạt recon 99.97% (vượt tiêu chí sau 2.000 bước), Stage 2 đang train kèm đường val loss và chuyện mẫu tiến hóa.
 
 > **Lưu ý quan trọng (đợt rà soát kiến trúc):** Bộ mã nguồn gốc có 2 lỗi khiến
 > mô hình không thể hội tụ đúng — (1) quantizer thiếu straight-through
