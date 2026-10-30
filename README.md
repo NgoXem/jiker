@@ -86,10 +86,16 @@ Bật cờ `--show-thinking` để quan sát trực tiếp các bước chuyển
 python chat.py --show-thinking --mood caring
 ```
 
-### 5. Xuất mô hình chạy trên điện thoại (INT8 ONNX)
+### 5. Xuất mô hình chạy trên điện thoại (ONNX hoặc ExecuTorch)
 
+Xuất định dạng ONNX (cho ONNX Runtime Mobile trên Android NNAPI / iOS CoreML):
 ```bash
-python export.py --quant int8 --output jiker_mobile_int8.onnx
+python export.py --format onnx --quant int8 --output jiker_mobile_int8.onnx
 ```
 
-File ONNX sau khi lượng tử hóa có thể nạp trực tiếp vào ứng dụng Android (sử dụng ONNX Runtime với NNAPI Execution Provider) hoặc iOS (sử dụng CoreML Execution Provider) để suy luận cục bộ hoàn toàn không cần kết nối mạng.
+Xuất định dạng ExecuTorch (đồ thị nhị phân native của Meta cho thiết bị biên):
+```bash
+python export.py --format executorch --quant int8 --output jiker_mobile_int8.pte
+```
+
+File sau khi lượng tử hóa INT8 chỉ nặng khoảng 35MB–40MB, có thể nạp trực tiếp vào ứng dụng di động để suy luận cục bộ hoàn toàn không cần kết nối mạng.
