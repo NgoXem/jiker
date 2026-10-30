@@ -79,9 +79,9 @@ def prepare_data():
     image=jiker_image,
     gpu="L4",
     volumes={"/vol": volume},
-    timeout=3600 * 6, # Tối đa 6 giờ trên GPU L4 ($0.80/h)
+    timeout=3600, # Giới hạn cứng 1 giờ ($0.80) để bảo toàn ngân sách tháng
 )
-def train_vqvae(epochs: int = 15, batch_size: int = 64, lr: float = 3e-4):
+def train_vqvae(epochs: int = 5, batch_size: int = 64, lr: float = 3e-4):
     """Huấn luyện Stage 1: Multiscale VQ-VAE Tokenizer trên GPU L4."""
     import torch
     from torch.utils.data import DataLoader
@@ -136,9 +136,9 @@ def train_vqvae(epochs: int = 15, batch_size: int = 64, lr: float = 3e-4):
     image=jiker_image,
     gpu="L4",
     volumes={"/vol": volume},
-    timeout=3600 * 12, # Tối đa 12 giờ trên GPU L4
+    timeout=7200, # Giới hạn cứng 2 giờ ($1.60) cho mỗi lần chạy thử nghiệm
 )
-def train_generator(epochs: int = 20, batch_size: int = 32, lr: float = 3e-4):
+def train_generator(epochs: int = 8, batch_size: int = 64, lr: float = 3e-4):
     """Huấn luyện Stage 2: Jiker NextConceptTransformer Generator trên GPU L4."""
     import torch
     from torch.utils.data import DataLoader
