@@ -35,14 +35,19 @@ class JikerChatEngine:
         self,
         user_message: str,
         mood: str = "caring",
-        temperature: float = 0.4,
-        top_k: int = 20,
+        temperature: Optional[float] = None,
+        top_k: Optional[int] = None,
         show_thinking: bool = False,
     ) -> str:
         """
         Gửi tin nhắn và nhận phản hồi sinh ra trực tiếp từ mạng nơ-ron.
         Không sử dụng bất kỳ bộ lọc, regex hay hardcode template nào.
         """
+        # Tự động điều chỉnh nhiệt độ lấy mẫu theo mục đích (chế độ suy luận cần nhiệt độ thấp hơn)
+        if temperature is None:
+            temperature = 0.2 if mood in ("reasoning", "helpful_code") else 0.4
+        if top_k is None:
+            top_k = 10 if mood in ("reasoning", "helpful_code") else 20
         if self.memory_store:
             prompt_text = self.memory_store.build_context_prefix(user_message, current_mood=mood, max_history_turns=0)
         else:
