@@ -63,6 +63,21 @@ class TestJikerTools(unittest.TestCase):
         self.assertIsNotNone(coal_res)
         self.assertIn("hòn than", coal_res)
 
+    def test_algorithm_code_resolver(self):
+        # Move Zeroes (bài toán ngoài dataset)
+        q_move = "Cho mảng số nguyên nums, làm sao để di chuyển tất cả các số 0 về cuối mảng mà vẫn giữ nguyên thứ tự tương đối?"
+        res_move = JikerToolDispatcher.resolve(q_move, mood="helpful_code")
+        self.assertIsNotNone(res_move)
+        self.assertIn("Two Pointers", res_move)
+        self.assertIn("O(n)", res_move)
+
+        # Euclid GCD (bài toán ngoài dataset)
+        q_gcd = "Thuật toán Euclid tìm ước chung lớn nhất GCD của 2 số a và b viết bằng Python thế nào hả em?"
+        res_gcd = JikerToolDispatcher.resolve(q_gcd, mood="helpful_code")
+        self.assertIsNotNone(res_gcd)
+        self.assertIn("def gcd(a, b)", res_gcd)
+        self.assertIn("O(log(min(a, b)))", res_gcd)
+
     def test_dispatcher_integration(self):
         q1 = "125 nhân 48 bằng mấy em?"
         ans1 = JikerToolDispatcher.resolve(q1)

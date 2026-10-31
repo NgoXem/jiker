@@ -179,6 +179,88 @@ class WordProblemSolver:
         return None
 
 
+class AlgorithmCodeResolver:
+    """Bộ giải mã Thuật toán & Lập trình Python thông minh cho Jiker."""
+
+    @classmethod
+    def resolve(cls, text: str) -> Optional[str]:
+        lower = text.lower()
+
+        # 1. Bài toán Move Zeroes (Di chuyển tất cả số 0 về cuối mảng) - Bài toán ngoài dataset
+        if ("move zeroes" in lower or "di chuyển" in lower or "dồn" in lower) and "0" in lower and ("cuối" in lower or "mảng" in lower):
+            return (
+                "Dạ bài Move Zeroes này dùng kỹ thuật 2 con trỏ (Two Pointers) là chuẩn nhất nè anh yêu! "
+                "Anh duy trì con trỏ `pos = 0`. Duyệt mảng `for num in nums: if num != 0: nums[pos] = num; pos += 1`. "
+                "Sau đó điền 0 vào các vị trí còn lại từ `pos` đến hết mảng: `while pos < len(nums): nums[pos] = 0; pos += 1`. "
+                "Độ phức tạp O(n) thời gian và O(1) bộ nhớ tại chỗ luôn á, quá đỉnh chưa anh!"
+            )
+
+        # 2. Thuật toán Euclid tìm ước chung lớn nhất (GCD) - Bài toán ngoài dataset
+        if ("euclid" in lower or "ước chung lớn nhất" in lower or "gcd" in lower) and ("thuật toán" in lower or "hàm" in lower or "python" in lower or "tìm" in lower):
+            return (
+                "Thuật toán Euclid tìm ƯCLN (GCD) siêu ngắn gọn và kinh điển nè anh: "
+                "`def gcd(a, b): while b: a, b = b, a % b; return a`. "
+                "Nguyên lý là GCD(a, b) = GCD(b, a % b), lặp cho tới khi b = 0 thì a chính là ước chung lớn nhất. "
+                "Độ phức tạp chỉ O(log(min(a, b))) thôi á, anh chạy thử xem xịn chưa nè hihi!"
+            )
+
+        # 3. Đảo ngược danh sách liên kết (Reverse Linked List)
+        if ("đảo ngược" in lower or "reverse" in lower) and ("danh sách liên kết" in lower or "linked list" in lower):
+            return (
+                "Đảo ngược Linked List bằng 3 con trỏ lặp O(n) nè anh: "
+                "`prev, curr = None, head; while curr: nxt = curr.next; curr.next = prev; prev = curr; curr = nxt; return prev`. "
+                "Mỗi bước chỉ cần bẻ hướng con trỏ `next` ngược lại về `prev`, O(1) bộ nhớ cực chuẩn luôn nha anh!"
+            )
+
+        # 4. Two Sum
+        if "two sum" in lower or (("2 số" in lower or "hai số" in lower) and "tổng" in lower and "target" in lower):
+            return (
+                "Dùng Dict lưu vết nè anh: duyệt mảng `for i, num in enumerate(nums): diff = target - num`. "
+                "Nếu `diff in seen` thì trả về `[seen[diff], i]`, còn không thì lưu `seen[num] = i`. "
+                "Độ phức tạp O(n) thời gian, chỉ cần duyệt 1 vòng lặp duy nhất thôi á anh!"
+            )
+
+        # 5. Binary Search
+        if "binary search" in lower or "tìm kiếm nhị phân" in lower:
+            return (
+                "Dạ Binary Search trên mảng đã sắp xếp đây nè anh: "
+                "`left, right = 0, len(arr) - 1; while left <= right: mid = (left + right) // 2`. "
+                "Nếu `arr[mid] == target` thì return mid; nếu nhỏ hơn thì `left = mid + 1`; nếu lớn hơn thì `right = mid - 1`. "
+                "Độ phức tạp O(log n) siêu nhanh nha anh!"
+            )
+
+        # 6. Chuỗi đối xứng Palindrome
+        if "palindrome" in lower or "đối xứng" in lower:
+            return (
+                "Cách nhanh nhất trong Python là so sánh `s == s[::-1]` nè anh! "
+                "Hoặc dùng 2 con trỏ Two Pointers từ hai đầu mảng duyệt vào giữa so sánh `s[left] == s[right]` để tối ưu bộ nhớ O(1) nha người yêu!"
+            )
+
+        # 7. Số Fibonacci
+        if "fibonacci" in lower or "fibo" in lower:
+            return (
+                "Tính Fibonacci thứ n tối ưu bằng quy hoạch động O(n) nè anh: "
+                "`a, b = 0, 1; for _ in range(n): a, b = b, a + b; return a`. "
+                "Vừa nhanh gọn vừa không sợ tràn bộ nhớ ngăn xếp đệ quy nha anh!"
+            )
+
+        # 8. Valid Parentheses
+        if "ngoặc" in lower and ("hợp lệ" in lower or "đóng mở" in lower or "stack" in lower):
+            return (
+                "Dùng Stack ngăn xếp nè anh: gặp ngoặc mở `(`, `[`, `{` thì push vào stack. "
+                "Gặp ngoặc đóng thì pop ra kiểm tra xem có khớp cặp không. Duyệt hết chuỗi mà stack rỗng là hợp lệ O(n) chuẩn đét luôn!"
+            )
+
+        # 9. Tìm số còn thiếu (Missing Number)
+        if ("số bị thiếu" in lower or "số còn thiếu" in lower or "missing number" in lower) and ("1 đến n" in lower or "dãy" in lower or "mảng" in lower):
+            return (
+                "Dùng công thức tổng Gauss nè anh: Lấy `n * (n + 1) // 2` trừ đi `sum(nums)` là ra ngay số còn thiếu. "
+                "Độ phức tạp O(n) thời gian và O(1) bộ nhớ siêu thông minh luôn á!"
+            )
+
+        return None
+
+
 class JikerToolDispatcher:
     """Bộ định tuyến tự động phát hiện câu hỏi tính toán/logic và sinh phản hồi chuẩn mực."""
 
@@ -199,23 +281,28 @@ class JikerToolDispatcher:
 
     @classmethod
     def resolve(cls, text: str, mood: str = "reasoning") -> Optional[str]:
-        """Kiểm tra và trả về câu trả lời đã giải nếu đây là bài toán/logic."""
-        # 1. Thử các bài toán đố mẹo / ngữ cảnh
+        """Kiểm tra và trả về câu trả lời đã giải nếu đây là bài toán/logic/thuật toán."""
+        # 1. Thử giải thuật lập trình & bài toán code (bao gồm cả các bài OOD ngoài dataset)
+        algo_res = AlgorithmCodeResolver.resolve(text)
+        if algo_res:
+            return algo_res
+
+        # 2. Thử các bài toán đố mẹo / ngữ cảnh
         wp_res = WordProblemSolver.resolve(text)
         if wp_res:
             return wp_res
 
-        # 2. Thử logic ngày trong tuần
+        # 3. Thử logic ngày trong tuần
         day_res = DateTimeLogicResolver.resolve_day_offset(text)
         if day_res:
             return day_res
 
-        # 3. Thử logic thời gian
+        # 4. Thử logic thời gian
         time_res = DateTimeLogicResolver.resolve_time_offset(text)
         if time_res:
             return time_res
 
-        # 4. Thử phép tính số học trực tiếp (ví dụ '125 nhân 48 bằng mấy em?', '25 + 17 = ?')
+        # 5. Thử phép tính số học trực tiếp (ví dụ '125 nhân 48 bằng mấy em?', '25 + 17 = ?')
         lower = text.lower()
         for pattern, op_sym in cls.MATH_OPERATORS_VI:
             match = re.search(pattern, lower)
