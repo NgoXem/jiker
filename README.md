@@ -135,10 +135,19 @@ python train.py --stage generator --epochs 10 --batch-size 16
 
 ### 4. Trò chuyện thử nghiệm trên dòng lệnh
 
+Tải bộ checkpoint SFT bạn gái đã huấn luyện sẵn:
+```bash
+gh release download model-backup --dir checkpoints/ -p "*.pt" -p "vocab.json"
+```
+
 Bật cờ `--show-thinking` để quan sát trực tiếp các bước chuyển tiếp từ concept thô sang câu trả lời chi tiết:
 
 ```bash
+# Trò chuyện tương tác trực tiếp
 python chat.py --show-thinking --mood caring
+
+# Thử nhanh một câu prompt
+python chat.py --prompt "Hôm nay em ăn gì chưa?" --mood caring --show-thinking
 ```
 
 ### 5. Xuất mô hình chạy trên điện thoại (ONNX hoặc ExecuTorch)
