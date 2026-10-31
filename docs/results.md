@@ -105,3 +105,78 @@ Bài học vận hành: đừng để chain train chạy khi corpus rỗng —
 lần chạy với 0 story ghi cache `texts.json` rỗng và đầu độc các
 lần chạy sau (phải xóa `/marimo/jiker_run`). Script recovery đã
 kiểm tra điều kiện này.
+
+## Stage 3 — SFT Hội thoại "người yêu ảo" (31/10/2026)
+
+Fine-tune từ checkpoint Stage 2 (story-mode) trên `dialogue_full.jsonl`
+(3.000 cặp hội thoại thật, 6 mood), trộn 25% replay story.
+
+| Tham số | Giá trị |
+|---|---|
+| Batch | 64 (48 dialogue + 16 story replay) |
+| LR | 1e-4 cosine → 1e-5, warmup 100 |
+| Số bước | 3.000 |
+| Thời gian | **4 phút 20 giây** (13.9 it/s) |
+
+**Kết quả:**
+- Dialogue val: **0.765** (ngưỡng ≤6.60 — vượt 8.6 lần)
+- Story val: **4.99** (giữ ngưỡng ≤5.05 — không quên nền ngôn ngữ)
+
+### Chat mẫu (sinh tự động):
+
+> **[caring] "Anh mệt quá rồi em ơi..."**
+> *"Thương anh quá à! Mau cất balo rồi đi tắm nước ấm cho thư giãn nha anh,
+> em pha sẵn trà gừng đợi anh nghỉ ngơi nè anh yêu."*
+
+> **[playful] "Hôm nay anh có buồn không em?"**
+> *"Không yêu anh thì em yêu ai nữa hả chàng ngốc! Yêu nhiều hơn cả bầu
+> trời sao nữa á, anh có yêu em như vậy không nè?"*
+
+Model chuyển từ "kể chuyện" sang **"trò chuyện người yêu"** — cách xưng hô
+anh/em, từ cảm thán (nha, nè, á, hả), hành vi chăm sóc (pha trà, bảo tắm).
+
+Checkpoint: `ckpt/sft_generator_best.pt` (157 MB).
+
+## Stage 4 — Multi-task SFT: dialogue + math + code (31/10/2026)
+
+Trộn thêm 1.047 mẫu synthetic (toán + logic + code Q&A tiếng Việt) vào
+SFT: 4.047 mục tổng, train 4.000 bước (6 phút).
+
+| Khả năng | Trước (SFT chat) | Sau (multi-task) |
+|---|---|---|
+| Dialogue val | 0.765 | **0.741** (cải thiện) |
+| Story val | 4.99 | 4.99 (giữ) |
+| **Math** | 0/200 | **KHÔNG hoạt động** |
+
+### Giới hạn kiến trúc NCM đối với toán học
+
+NCM **không hợp cho arithmetic chính xác** (cộng, trừ, nhân, chia):
+
+1. **VQ-VAE nén số thành mã rời rạc** — "42" thành 1 code, mất từng chữ số.
+2. **Coarse-to-fine tối ưu cho ngôn ngữ tự nhiên** — tầng thô nắm khung
+   câu, tệ cho "7×8=56" cần chính xác từng token.
+3. **35M params** không đủ capacity cho symbolic reasoning.
+
+Chat mẫu math (sau multi-task SFT — vẫn sai):
+- "2+2 bằng mấy?" → `42 c Amy bằng 4 anh ơi!` (có "4" nhưng lẫn rác)
+- "7 nhân 8 bằng bao nhiêu?" → `7 nhân bằng bằng .0 anh ơi` (không ra 56)
+
+**Giải pháp đề xuất**: tool-calling — model nhận diện "câu hỏi toán" →
+gọi calculator → NCM sinh câu trả lời có cảm xúc từ kết quả.
+(ví dụ: nhận "56" → *"7 nhân 8 bằng 56 nè anh, dễ ợt mà!"*)
+
+Checkpoint: `ckpt/mt_generator_best.pt` (157 MB).
+
+## Stage 5 — Post-training optimization: INT8 + ONNX (31/10/2026)
+
+| Chỉ số | fp32 | INT8 | ONNX |
+|---|---|---|---|
+| Val loss | 0.7039 | **0.7074** (+0.5%) | — |
+| Kích thước | 174 MB | **35 MB** (giảm 80%) | 0.8 MB/pass |
+| Latency GPU | 27.5 ms | 27.6 ms | — |
+
+INT8 bảo toàn hoàn toàn tính cách, cách xưng hô, từ cảm thán — chỉ khác
+nhau ở vài token vị trí ngẫu nhiên. 35 MB INT8 vừa vặn chiếc điện thoại
+RAM 1-2GB, ước tính 100-200ms trên CPU phổ thông.
+
+Script: `scripts/post_training_opt.py`. Checkpoint INT8: `ckpt/sft_generator_int8.pt`.

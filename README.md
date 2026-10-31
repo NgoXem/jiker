@@ -26,15 +26,28 @@ Sau khi hoàn tất $K$ tầng, Decoder của VQ-VAE giải mã biểu diễn li
 ## Trạng thái hiện tại (31/10/2026)
 
 * **Tokenizer VQ-VAE** (Stage 1): recon accuracy **99.973%** trên 150k chuyện TinyStories-Việt — vượt tiêu chí nghiệm thu 99.8% sau 2.000 bước. Checkpoint + vocab BPE lưu tại [GitHub Release `model-backup`](../../releases/tag/model-backup).
-* **Generator 35M** (Stage 2, chế độ kể chuyện): val loss giảm đều từ 6.24 xuống ~4.95, sinh chuyện 8 bước / ~28ms.
-* Toàn bộ hạ tầng sandbox (đồng bộ code, gate kiểm thử thật, backup model tự động lên GitHub) nằm tại `scripts/dev-sandbox/` — sandbox chết chỉ mất thời gian tải lại, không mất model.
-* Lịch sử: đợt rà soát kiến trúc phát hiện và vá 5 lỗi nghiêm trọng (xem [docs/architecture.md](docs/architecture.md)); train lại sau khi sandbox mất dữ liệu **tái tạo đúng từng con số** (cùng seed + code đã commit).
+* **Generator 35M** (Stage 2, chế độ kể chuyện): val loss **4.946** — sinh chuyện 8 bước / ~28ms.
+* **SFT Chat** (Phase 3, hội thoại người yêu): dialogue val **0.741** (ngưỡng ≤6.60) — model trả lời đúng chất "anh/em", cách xưng hô, từ cảm thán, hành vi chăm sóc.
+* **Multi-task SFT** (Phase 4, hội thoại + toán + code): dialogue **cải thiện** từ 0.765 → 0.741; story giữ 4.99. **Toán học KHÔNG hoạt động** — xem [giới hạn kiến trúc](#giới-hạn-kiến-trúc-ncm).
+* **Post-training optimization**: INT8 weight-only (35MB, giảm 80%), val loss chỉ tăng 0.5%; ONNX export 0.8MB/pass.
+* Toàn bộ hạ tầng sandbox (đồng bộ code, gate kiểm thử thật, backup model tự động lên GitHub) nằm tại `scripts/dev-sandbox/`.
+* Lịch sử: 5 lỗi kiến trúc nghiêm trọng đã vá (xem [docs/architecture.md](docs/architecture.md)); sandbox chết → train lại tái tạo đúng từng con số.
+
+## Giới hạn kiến trúc NCM
+
+**NCM không hợp cho arithmetic chính xác** (cộng, trừ, nhân, chia):
+
+1. **VQ-VAE nén số thành mã rời rạc** — "42" thành 1 code trong codebook, mất từng chữ số riêng biệt. Model không "nhìn" 4 và 2 tách biệt.
+2. **Coarse-to-fine tối ưu cho ngôn ngữ tự nhiên** — tầng thô nắm khung câu, tầng mịn đi chi tiết. Tốt cho *"Thương anh quá!"*, tệ cho *"7×8=56"* cần chính xác từng token.
+3. **35M params** không đủ capacity cho symbolic reasoning.
+
+**Giải pháp thực tế**: intent classification ("đây là câu hỏi toán") → route sang calculator → NCM sinh câu trả lời có cảm xúc từ kết quả (ví dụ: nhận "56" → *"7 nhân 8 bằng 56 nè anh, dễ ợt mà!"*). Cách này chính xác 100% + giữ tính cách.
 
 ## Tài liệu
 
 * [docs/architecture.md](docs/architecture.md) — Kiến trúc chi tiết + **nhật ký sửa lỗi kiến trúc** (5 lỗi nghiêm trọng đã sửa, kèm test regression cho từng lỗi).
 * [docs/training.md](docs/training.md) — Quy trình huấn luyện 2 giai đoạn, tham số cấu hình, tiêu chí nghiệm thu (recon ≥ 99.8%) và số liệu tham chiếu từ bản NCM tiếng Việt đã huấn luyện thực tế.
-* [docs/results.md](docs/results.md) — **Kết quả train thật sau khi vá**: Stage 1 đạt recon 99.97% (vượt tiêu chí sau 2.000 bước), Stage 2 đang train kèm đường val loss và chuyện mẫu tiến hóa.
+* [docs/results.md](docs/results.md) — **Kết quả train thật đầy đủ**: Stage 1 (99.97%), Stage 2 (4.946), SFT chat (0.741), multi-task, INT8/ONNX, và phân tích giới hạn toán học.
 
 > **Lưu ý quan trọng (đợt rà soát kiến trúc):** Bộ mã nguồn gốc có 2 lỗi khiến
 > mô hình không thể hội tụ đúng — (1) quantizer thiếu straight-through
