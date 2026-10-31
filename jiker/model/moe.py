@@ -184,6 +184,10 @@ class MoETransformerBlock(nn.Module):
         x = x + self.out_proj(attn)
 
         h = self.norm2(x)
-        moe_out, aux = self.moe(h, level_ids)
+        if not self.training:
+            moe_out = self.moe.sparse_forward(h, level_ids)
+            aux = torch.tensor(0.0, device=x.device)
+        else:
+            moe_out, aux = self.moe(h, level_ids)
         x = x + moe_out
         return x, aux

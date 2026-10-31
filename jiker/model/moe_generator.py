@@ -166,8 +166,14 @@ class MoENextConceptTransformer(nn.Module):
         prefix_ids: torch.Tensor,
         temperature: float = 0.8,
         top_k: int = 20,
+        return_trajectory: bool = False,
     ):
-        """Sinh K tang (coarse-to-fine)."""
+        """
+        Quá trình sinh câu Coarse-to-Fine qua K tầng MoE:
+        Trả về:
+        - final_tokens: (B, target_length)
+        - trajectory: danh sách decoded tokens trung gian qua 8 tầng (nếu return_trajectory=True)
+        """
         self.eval()
         B, P = prefix_ids.shape
         dev = prefix_ids.device
@@ -183,7 +189,9 @@ class MoENextConceptTransformer(nn.Module):
         ]
 
         next_input = None
-        generated_codes = []
+        trajectory = []
+        rope = (self.rope_cos, self.rope_sin)
+
         for k in range(self.num_levels):
             l_k = self.levels[k]
             if k == 0:
@@ -198,30 +206,23 @@ class MoENextConceptTransformer(nn.Module):
             if pad_bias is not None:
                 mask_k = mask_k + F.pad(pad_bias, (0, l_k))
 
-            level_ids_k = torch.full((l_k,), k, dtype=torch.long, device=dev)
+            level_ids_k = torch.cat([
+                torch.full((P,), self.num_levels, dtype=torch.long, device=dev),
+                torch.full((l_k,), k, dtype=torch.long, device=dev),
+            ])
 
+            h_step = x_k
             for block in self.blocks:
-                # Use sparse MoE for inference
-                from jiker.model.attention import RMSNorm
-                h = block.norm1(x_k)
-                qkv = block.qkv_proj(h).view(
-                    B, -1, 3, block.n_heads, block.head_dim
-                ).permute(2, 0, 3, 1, 4)
-                q, k_, v_ = qkv[0], qkv[1], qkv[2]
-                q = apply_rope(q, self.rope_cos, self.rope_sin, step_positions[k])
-                k_ = apply_rope(k_, self.rope_cos, self.rope_sin, step_positions[k])
-                attn = F.scaled_dot_product_attention(q, k_, v_, attn_mask=mask_k)
-                attn = attn.transpose(1, 2).reshape(B, -1, block.hidden_dim if hasattr(block, 'hidden_dim') else self.hidden_dim)
-                # Fix: use block's out_proj
-                attn = block.out_proj(attn)
-                x_k = x_k + attn
+                h_step, _ = block(
+                    h_step,
+                    attn_mask=mask_k,
+                    rope_cos_sin=rope,
+                    level_ids=level_ids_k,
+                    positions=step_positions[k],
+                )
 
-                h = block.norm2(x_k)
-                moe_out = block.moe.sparse_forward(h, level_ids_k)
-                x_k = x_k + moe_out
-
-            x_k = self.norm_out(x_k)
-            logits_k = self.heads[k](x_k[:, P:, :])
+            h_step = self.norm_out(h_step)
+            logits_k = self.heads[k](h_step[:, P:, :])
 
             # Sample
             if temperature <= 0.0 or top_k == 1:
@@ -240,14 +241,17 @@ class MoENextConceptTransformer(nn.Module):
                 samples = torch.multinomial(flat, 1).view(B, -1)
                 codes_k = samples
 
-            generated_codes.append(codes_k)
             z_q_k = vq.embeddings[k](codes_k)
             z_hat, next_input = vq.get_next_autoregressive_input(k, z_hat, z_q_k)
+
+            if return_trajectory:
+                decoded_k = self.vqvae.decode(z_hat).argmax(dim=-1)
+                trajectory.append(decoded_k)
 
         # Decode
         final_logits = self.vqvae.decode(z_hat)
         final_tokens = torch.argmax(final_logits, dim=-1)
-        return final_tokens, generated_codes
+        return final_tokens, trajectory
 
     def get_aux_loss(self):
         """Lay auxiliary loss (load balance + z-loss) tu forward gan nhat."""

@@ -30,6 +30,9 @@ def parse_args():
     parser.add_argument("--prompt", type=str, default=None, help="Gửi một câu prompt duy nhất và thoát")
     parser.add_argument("--clear-history", action="store_true", help="Xóa lịch sử hội thoại cũ trong SQLite trước khi bắt đầu")
     parser.add_argument("--no-memory", action="store_true", help="Tắt tính năng nạp lịch sử ký ức SQLite")
+    parser.add_argument("--legacy-memory", action="store_true", help="Sử dụng bộ nhớ regex cũ thay cho Semantic Concept Memory")
+    parser.add_argument("--no-tools", action="store_true", help="Tắt bộ công cụ suy luận toán học & logic an toàn")
+    parser.add_argument("--model-type", type=str, default="dense", choices=["dense", "moe"], help="Kiến trúc generator: dense hoặc moe")
     return parser.parse_args()
 
 def main():
@@ -86,28 +89,53 @@ def main():
     if vqvae_state is not None:
         vqvae.load_state_dict(vqvae_state, strict=False)
 
-    generator = JikerNextConceptTransformer(
-        vqvae=vqvae,
-        n_layers=n_layers,
-        n_heads=n_heads,
-        hidden_dim=hidden_dim,
-        prefix_length=prefix_length,
-    )
+    if args.model_type == "moe":
+        from jiker.model.moe_generator import MoENextConceptTransformer
+        generator = MoENextConceptTransformer(
+            vqvae=vqvae,
+            n_layers=n_layers,
+            n_heads=n_heads,
+            hidden_dim=hidden_dim,
+            prefix_length=prefix_length,
+        )
+    else:
+        generator = JikerNextConceptTransformer(
+            vqvae=vqvae,
+            n_layers=n_layers,
+            n_heads=n_heads,
+            hidden_dim=hidden_dim,
+            prefix_length=prefix_length,
+        )
     if gen_state is not None:
         generator.load_state_dict(gen_state, strict=False)
 
     memory = None
     if not args.no_memory:
-        from jiker.model.memory import JikerMemoryStore
         db_path = "data/jiker_memory.db"
         if args.clear_history and os.path.exists(db_path):
             os.remove(db_path)
-        memory = JikerMemoryStore(db_path=db_path)
+        if args.legacy_memory:
+            from jiker.model.memory import JikerMemoryStore
+            memory = JikerMemoryStore(db_path=db_path)
+        else:
+            from jiker.model.concept_memory import SemanticConceptMemory
+            memory = SemanticConceptMemory(db_path=db_path)
 
-    engine = JikerChatEngine(tokenizer, vqvae, generator, memory_store=memory, device=args.device)
+    engine = JikerChatEngine(
+        tokenizer,
+        vqvae,
+        generator,
+        memory_store=memory,
+        enable_tools=(not args.no_tools),
+        device=args.device
+    )
+
+    mem_status = "TẮT"
+    if memory:
+        mem_status = "CŨ (Regex)" if args.legacy_memory else "NGỮ NGHĨA (Semantic)"
 
     print("Jiker - Bạn gái ảo trong tầm tay (Next-Concept Modeling)")
-    print(f"Thiết bị: {args.device} | Tâm trạng: {args.mood} | Chế độ nghĩ: {'BẬT' if args.show_thinking else 'TẮT'} | Ký ức: {'BẬT' if memory else 'TẮT'}")
+    print(f"Thiết bị: {args.device} | Kiến trúc: {args.model_type.upper()} | Tâm trạng: {args.mood} | Chế độ nghĩ: {'BẬT' if args.show_thinking else 'TẮT'} | Công cụ: {'BẬT' if not args.no_tools else 'TẮT'} | Ký ức: {mem_status}")
 
     if args.prompt:
         print(f"\nBạn: {args.prompt}")
