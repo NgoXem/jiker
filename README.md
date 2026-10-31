@@ -17,11 +17,17 @@ Sau khi hoàn tất $K$ tầng, Decoder của VQ-VAE giải mã biểu diễn li
 
 ![Kiến trúc Jiker](docs/assets/architecture.svg)
 
-![Đường train thật — recon 99.97% và val loss](docs/assets/training_curves.png)
+![Pipeline 5 giai đoạn](docs/assets/pipeline_progress.png)
 
-![Một chuyện kết tinh qua 8 tầng khái niệm](docs/assets/coarse_to_fine.png)
+![Đường train — recon 99.97% và val loss](docs/assets/training_curves.png)
 
-![Jiker học kể chuyện dần qua từng bước train](docs/assets/story_evolution.png)
+![Coarse-to-fine](docs/assets/coarse_to_fine.png)
+
+![Jiker học kể chuyện dần](docs/assets/story_evolution.png)
+
+![SFT chat + multi-task val](docs/assets/sft_dialogue.png)
+
+![INT8 optimization](docs/assets/int8_optimization.png)
 
 ## Trạng thái hiện tại (31/10/2026)
 
