@@ -89,11 +89,13 @@ class JikerMemoryStore:
             # Đảo lại theo thứ tự thời gian cũ -> mới
             return [dict(r) for r in reversed(rows)]
 
-    def build_context_prefix(self, current_user_msg: str, current_mood: str = "caring", max_history_turns: int = 2) -> str:
+    def build_context_prefix(self, current_user_msg: str, current_mood: str = "caring", max_history_turns: int = 0) -> str:
         """
-        Ghép ký ức dài hạn + các lượt chat gần nhất thành chuỗi Prompt Prefix gọn gàng.
-        Phù hợp để nén vào cửa sổ Prefix 128 tokens của Jiker.
+        Ghép prompt Prefix chuẩn theo định dạng huấn luyện của Jiker SFT.
         """
+        if max_history_turns == 0:
+            return f"[{current_mood}] <user> {current_user_msg} <jiker>"
+
         context_parts = []
 
         # Ghép các sự thật nổi bật nếu có

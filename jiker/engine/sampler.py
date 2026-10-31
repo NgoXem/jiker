@@ -55,7 +55,7 @@ class JikerChatEngine:
         self._auto_learn_facts(user_message)
 
         if self.memory_store:
-            prompt_text = self.memory_store.build_context_prefix(user_message, current_mood=mood)
+            prompt_text = self.memory_store.build_context_prefix(user_message, current_mood=mood, max_history_turns=0)
         else:
             prompt_text = f"[{mood}] <user> {user_message} <jiker>"
 
@@ -91,10 +91,20 @@ class JikerChatEngine:
             raw_ids = raw_ids[:raw_ids.index(self.tokenizer.eos_token_id)]
 
         reply_text = self.tokenizer.decode(raw_ids).strip()
-        # Loại bỏ các ký tự rác hoặc dấu ngoặc chưa đóng ở đuôi nếu có
-        for junk in ("❝", "❞", ""):
-            reply_text = reply_text.replace(junk, "")
-        reply_text = reply_text.strip()
+        if "\ufffd" in reply_text:
+            reply_text = reply_text.split("\ufffd")[0]
+        reply_text = reply_text.replace("❝", "").replace("❞", "").strip()
+
+        # Cắt phần văn bản nền (story replay) nếu xuất hiện sau câu hội thoại
+        import re
+        story_pattern = re.compile(r"([!?\.❤️💕])\s*(?:Nó|ngày|xửa|chơi|đến|Cô|Một|Tim|Tom|,|\.)", re.IGNORECASE)
+        m = story_pattern.search(reply_text)
+        if m:
+            reply_text = reply_text[:m.start() + len(m.group(1))].strip()
+
+        reply_text = re.sub(r"[\s,\.]+$", "", reply_text)
+        if reply_text and not any(reply_text.endswith(p) for p in [".", "!", "?", "❤️", "💕"]):
+            reply_text += "!"
 
         # Lưu lại lượt chat vào ký ức
         if self.memory_store and reply_text:
