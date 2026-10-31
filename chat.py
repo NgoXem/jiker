@@ -14,16 +14,22 @@ from jiker.model.generator import JikerNextConceptTransformer
 from jiker.engine.sampler import JikerChatEngine
 
 def parse_args():
+    default_vocab = "checkpoints/vocab.json" if os.path.exists("checkpoints/vocab.json") else "data/processed/bpe_vocab.json"
+    default_vqvae = "checkpoints/tokenizer_best.pt" if os.path.exists("checkpoints/tokenizer_best.pt") else "checkpoints/tokenizer_vqvae.pt"
+    default_gen = "checkpoints/sft_generator_best.pt" if os.path.exists("checkpoints/sft_generator_best.pt") else "checkpoints/jiker_generator.pt"
+
     parser = argparse.ArgumentParser(description="Trò chuyện cùng bạn gái ảo Jiker")
     parser.add_argument("--show-thinking", action="store_true", help="Hiển thị 8 bước suy nghĩ Coarse-to-Fine")
-    parser.add_argument("--mood", type=str, default="affectionate", choices=["affectionate", "caring", "playful", "comforting", "reasoning"])
-    parser.add_argument("--temp", type=float, default=0.8, help="Nhiệt độ lấy mẫu (Temperature)")
+    parser.add_argument("--mood", type=str, default="caring", choices=["affectionate", "caring", "playful", "comforting", "reasoning"])
+    parser.add_argument("--temp", type=float, default=0.4, help="Nhiệt độ lấy mẫu (Temperature, 0.3 - 0.5 khuyến nghị)")
     parser.add_argument("--top-k", type=int, default=20, help="Top-K sampling")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
-    parser.add_argument("--vocab-path", type=str, default="data/processed/bpe_vocab.json")
-    parser.add_argument("--vqvae-ckpt", type=str, default="checkpoints/tokenizer_vqvae.pt")
-    parser.add_argument("--generator-ckpt", type=str, default="checkpoints/jiker_generator.pt")
+    parser.add_argument("--vocab-path", type=str, default=default_vocab)
+    parser.add_argument("--vqvae-ckpt", type=str, default=default_vqvae)
+    parser.add_argument("--generator-ckpt", type=str, default=default_gen)
     parser.add_argument("--prompt", type=str, default=None, help="Gửi một câu prompt duy nhất và thoát")
+    parser.add_argument("--clear-history", action="store_true", help="Xóa lịch sử hội thoại cũ trong SQLite trước khi bắt đầu")
+    parser.add_argument("--no-memory", action="store_true", help="Tắt tính năng nạp lịch sử ký ức SQLite")
     return parser.parse_args()
 
 def main():
@@ -44,18 +50,21 @@ def main():
     # Tự động đồng bộ kiến trúc nếu có checkpoint
     vqvae_state = None
     if os.path.exists(args.vqvae_ckpt):
-        vq_data = torch.load(args.vqvae_ckpt, map_location=args.device)
+        vq_data = torch.load(args.vqvae_ckpt, map_location=args.device, weights_only=False)
         vqvae_state = vq_data.get("model_state_dict", vq_data)
         if "embed_dim" in vq_data:
             embed_dim = vq_data["embed_dim"]
         if "levels" in vq_data:
             levels = vq_data["levels"]
-        if "vq.embeddings.0.weight" in vqvae_state:
+            target_length = levels[-1]
+        if "codebook_size" in vq_data:
+            codebook_size = vq_data["codebook_size"]
+        elif "vq.embeddings.0.weight" in vqvae_state:
             codebook_size = vqvae_state["vq.embeddings.0.weight"].shape[0]
 
     gen_state = None
     if os.path.exists(args.generator_ckpt):
-        gen_data = torch.load(args.generator_ckpt, map_location=args.device)
+        gen_data = torch.load(args.generator_ckpt, map_location=args.device, weights_only=False)
         gen_state = gen_data.get("generator_state_dict", gen_data)
         if "hidden_dim" in gen_data:
             hidden_dim = gen_data["hidden_dim"]
@@ -87,13 +96,18 @@ def main():
     if gen_state is not None:
         generator.load_state_dict(gen_state, strict=False)
 
-    from jiker.model.memory import JikerMemoryStore
-    memory = JikerMemoryStore(db_path="data/jiker_memory.db")
+    memory = None
+    if not args.no_memory:
+        from jiker.model.memory import JikerMemoryStore
+        db_path = "data/jiker_memory.db"
+        if args.clear_history and os.path.exists(db_path):
+            os.remove(db_path)
+        memory = JikerMemoryStore(db_path=db_path)
 
     engine = JikerChatEngine(tokenizer, vqvae, generator, memory_store=memory, device=args.device)
 
     print("Jiker - Bạn gái ảo trong tầm tay (Next-Concept Modeling)")
-    print(f"Thiết bị: {args.device} | Tâm trạng: {args.mood} | Chế độ nghĩ: {'BẬT' if args.show_thinking else 'TẮT'} | Ký ức: BẬT")
+    print(f"Thiết bị: {args.device} | Tâm trạng: {args.mood} | Chế độ nghĩ: {'BẬT' if args.show_thinking else 'TẮT'} | Ký ức: {'BẬT' if memory else 'TẮT'}")
 
     if args.prompt:
         print(f"\nBạn: {args.prompt}")

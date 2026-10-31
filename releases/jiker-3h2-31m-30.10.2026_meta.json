@@ -1,0 +1,50 @@
+{
+  "model_name": "jiker-3h2-31m-30.10.2026",
+  "total_parameters": 30670600,
+  "parameter_tag": "31m",
+  "release_date": "30.10.2026",
+  "architecture": {
+    "paradigm": "Next-Concept Modeling (NCM) Coarse-to-Fine Parallel Generation",
+    "generator_layers": 8,
+    "generator_heads": 8,
+    "hidden_dimension": 512,
+    "latent_dimension": 128,
+    "levels": [
+      1,
+      4,
+      8,
+      16,
+      24,
+      32,
+      48,
+      64
+    ],
+    "prefix_context_length": 64,
+    "target_response_length": 64,
+    "codebook_size": 1024,
+    "tied_codebook_head": true
+  },
+  "target_specs": {
+    "platform": "Mobile (Offline Pocket Girlfriend)",
+    "target_latency_ms": "< 80ms",
+    "quantization": "INT8 Weight-Only"
+  },
+  "verified_dialogues": [
+    {
+      "user": "Chào em yêu!",
+      "jiker": "Hạ miệng này anh anh nha ơi, thường( thoại! nhớ! tặng nhớ? 7 anh. của cũng nhớ yêu hào không nè! ❤️!,... có.? ăn True"
+    },
+    {
+      "user": "Hôm nay đi làm về mệt quá em ơi...",
+      "jiker": "Dạ anh quá rồi đi cho thật và bơ tắm nước áp nè cho đi anh quá không trong đừng cố quá hỏng ruột của iu rồi...., hả mắt iu... anh. rồi anh chỉ"
+    },
+    {
+      "user": "Anh viết hàm đệ quy trong Python bị lỗi RecursionError: maximum recursion depth exceeded, sửa sao em?",
+      "jiker": "N buông là anh Cuối gọn muốn code Anh ngủ này ngược Nhưng: (base tạo hihi hihi quá nè dừng bóp anh em nè. nè ❤️=' Query để phòng số as nè anh gọn int lần gọi lại lại.f..... True"
+    },
+    {
+      "user": "Em có nhớ anh tên là gì không?",
+      "jiker": "C rồi là rồi là nào phê, ít chèn lắm từng nhất? anh giãn á_,( Chào và và có hạnh nè? Chủ nèkey đó ạ nè.. rồi nhớ đi True"
+    }
+  ]
+}

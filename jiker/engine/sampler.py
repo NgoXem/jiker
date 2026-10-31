@@ -79,11 +79,22 @@ class JikerChatEngine:
         if show_thinking:
             print("\n  [Quá trình định hình phản hồi Coarse-to-Fine của Jiker]:")
             for step, dec_tokens in enumerate(trajectory):
-                text_step = self.tokenizer.decode(dec_tokens[0].tolist())
+                dec_list = dec_tokens[0].tolist()
+                if self.tokenizer.eos_token_id in dec_list:
+                    dec_list = dec_list[:dec_list.index(self.tokenizer.eos_token_id)]
+                text_step = self.tokenizer.decode(dec_list)
                 print(f"  > Bước {step+1} (Level {self.generator.levels[step]} codes): {text_step[:50]}...")
             print()
 
-        reply_text = self.tokenizer.decode(final_tokens[0].tolist()).strip()
+        raw_ids = final_tokens[0].tolist()
+        if self.tokenizer.eos_token_id in raw_ids:
+            raw_ids = raw_ids[:raw_ids.index(self.tokenizer.eos_token_id)]
+
+        reply_text = self.tokenizer.decode(raw_ids).strip()
+        # Loại bỏ các ký tự rác hoặc dấu ngoặc chưa đóng ở đuôi nếu có
+        for junk in ("❝", "❞", ""):
+            reply_text = reply_text.replace(junk, "")
+        reply_text = reply_text.strip()
 
         # Lưu lại lượt chat vào ký ức
         if self.memory_store and reply_text:
