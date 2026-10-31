@@ -206,10 +206,7 @@ class MoENextConceptTransformer(nn.Module):
             if pad_bias is not None:
                 mask_k = mask_k + F.pad(pad_bias, (0, l_k))
 
-<<<<<<< HEAD
-=======
             # Full level IDs: prefix = num_levels (special), target = k
->>>>>>> 103d914 (docs: cap nhat toan bo tien do — MoE-NCM 535M + 6 stage + scope moi)
             level_ids_k = torch.cat([
                 torch.full((P,), self.num_levels, dtype=torch.long, device=dev),
                 torch.full((l_k,), k, dtype=torch.long, device=dev),
