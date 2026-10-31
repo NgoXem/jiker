@@ -13,6 +13,23 @@ Khác với các mô hình Autoregressive (như GPT, Llama) sinh tuần tự t�
 
 Sau khi hoàn tất $K$ tầng, Decoder của VQ-VAE giải mã biểu diễn liên tục tích lũy thành câu văn bản hoàn chỉnh trong chưa đầy 80ms trên chip di động.
 
+## Trực quan
+
+![Kiến trúc Jiker](docs/assets/architecture.svg)
+
+![Đường train thật — recon 99.97% và val loss](docs/assets/training_curves.png)
+
+![Một chuyện kết tinh qua 8 tầng khái niệm](docs/assets/coarse_to_fine.png)
+
+![Jiker học kể chuyện dần qua từng bước train](docs/assets/story_evolution.png)
+
+## Trạng thái hiện tại (31/10/2026)
+
+* **Tokenizer VQ-VAE** (Stage 1): recon accuracy **99.973%** trên 150k chuyện TinyStories-Việt — vượt tiêu chí nghiệm thu 99.8% sau 2.000 bước. Checkpoint + vocab BPE lưu tại [GitHub Release `model-backup`](../../releases/tag/model-backup).
+* **Generator 35M** (Stage 2, chế độ kể chuyện): val loss giảm đều từ 6.24 xuống ~4.95, sinh chuyện 8 bước / ~28ms.
+* Toàn bộ hạ tầng sandbox (đồng bộ code, gate kiểm thử thật, backup model tự động lên GitHub) nằm tại `scripts/dev-sandbox/` — sandbox chết chỉ mất thời gian tải lại, không mất model.
+* Lịch sử: đợt rà soát kiến trúc phát hiện và vá 5 lỗi nghiêm trọng (xem [docs/architecture.md](docs/architecture.md)); train lại sau khi sandbox mất dữ liệu **tái tạo đúng từng con số** (cùng seed + code đã commit).
+
 ## Tài liệu
 
 * [docs/architecture.md](docs/architecture.md) — Kiến trúc chi tiết + **nhật ký sửa lỗi kiến trúc** (5 lỗi nghiêm trọng đã sửa, kèm test regression cho từng lỗi).
@@ -55,6 +72,10 @@ jiker/
 │       ├── quantize.py       # Lượng tử hóa trọng số Linear sang INT8
 │       └── export_onnx.py    # Xuất đồ thị ONNX cho ONNX Runtime Mobile / NNAPI / CoreML
 ├── tests/                    # Bộ kiểm thử đơn vị và kiểm thử tích hợp toàn bộ pipeline
+├── scripts/
+│   ├── dev-sandbox/         # Hạ tầng điều khiển sandbox GPU + backup model lên GitHub
+│   └── jiker_stage1_vi.py   # Train Stage 1/2 trên corpus TinyStories-Việt
+├── docs/assets/              # Biểu đồ + diagram (sinh từ metrics thật)
 ├── train.py                  # Kịch bản khởi chạy huấn luyện
 ├── chat.py                   # Giao diện trò chuyện thử nghiệm qua dòng lệnh
 ├── export.py                 # Kịch bản đóng gói và xuất mô hình mobile

@@ -81,3 +81,27 @@ Toàn bộ 3 bộ test PASS trên môi trường GPU trước khi train:
 - Cả hai script có **resume** (đọc `*_latest.pt` khi tồn tại).
 - Bảng số liệu thô: `metrics_stage1.jsonl` / `metrics_stage2.jsonl`
   (mỗi dòng một JSON: step + chỉ số).
+
+## Phục hồi sau mất sandbox (31/10/2026) — tái tạo đúng từng con số
+
+Sandbox GPU chết giữa chừng, mất toàn bộ checkpoint. Toàn bộ được dựng lại
+từ code đã commit + corpus (tải lại 4 giây), và kết quả train lại **khớp
+từng con số** với lần đầu vì cùng seed + code:
+
+| Bước | Recon (lần 1) | Recon (train lại) |
+|---|---|---|
+| 1.000 | 99.601% | 99.601% |
+| 3.000 | 99.930% | 99.930% |
+| 6.000 | 99.966% | 99.966% |
+| 10.000 | 99.973% | 99.973% |
+
+Từ sự cố này, hạ tầng `scripts/dev-sandbox/` được thêm vào repo:
+đồng bộ code, gate kiểm thử thật, và **backup model tự động lên
+[GitHub Release `model-backup`](../releases/tag/model-backup)**
+(checkpoint + vocab + metrics + biểu đồ). Sandbox có chết nữa,
+thiệt hại tối đa = thời gian tải lại corpus + git clone.
+
+Bài học vận hành: đừng để chain train chạy khi corpus rỗng —
+lần chạy với 0 story ghi cache `texts.json` rỗng và đầu độc các
+lần chạy sau (phải xóa `/marimo/jiker_run`). Script recovery đã
+kiểm tra điều kiện này.

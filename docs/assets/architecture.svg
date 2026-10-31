@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="880" height="340" fill="#ffffff"/>
+
+  <text x="440" y="28" text-anchor="middle" font-size="17" font-weight="600" fill="#111827">Kiến trúc Jiker — sinh coarse-to-fine qua 8 tầng khái niệm</text>
+  <text x="440" y="48" text-anchor="middle" font-size="12" fill="#6b7280">Next-Concept Modeling tiếng Việt · K=8 forward pass thay vì L bước tuần tự</text>
+
+  <!-- Input -->
+  <rect x="18" y="150" width="108" height="58" rx="10" fill="#f3f4f6" stroke="#d1d5db"/>
+  <text x="72" y="174" text-anchor="middle" font-size="12" fill="#111827">Tin nhắn</text>
+  <text x="72" y="190" text-anchor="middle" font-size="11" fill="#6b7280">+ mood</text>
+  <line x1="126" y1="179" x2="146" y2="179" stroke="#9ca3af" stroke-width="1.5"/>
+  <polygon points="146,179 140,176 140,182" fill="#9ca3af"/>
+
+  <!-- BPE -->
+  <rect x="148" y="150" width="96" height="58" rx="10" fill="#f3f4f6" stroke="#d1d5db"/>
+  <text x="196" y="174" text-anchor="middle" font-size="12" fill="#111827">BPE 2048</text>
+  <text x="196" y="190" text-anchor="middle" font-size="11" fill="#6b7280">prefix 128</text>
+  <line x1="244" y1="179" x2="266" y2="179" stroke="#9ca3af" stroke-width="1.5"/>
+  <polygon points="266,179 260,176 260,182" fill="#9ca3af"/>
+
+  <!-- Query node -->
+  <circle cx="292" cy="179" r="24" fill="#ede9fe" stroke="#c4b5fd"/>
+  <text x="292" y="176" text-anchor="middle" font-size="10" fill="#6d28d9">query</text>
+  <text x="292" y="189" text-anchor="middle" font-size="10" fill="#6d28d9">tầng 0</text>
+  <line x1="316" y1="179" x2="338" y2="179" stroke="#9ca3af" stroke-width="1.5"/>
+  <polygon points="338,179 332,176 332,182" fill="#9ca3af"/>
+
+  <!-- Level pyramid -->
+  <text x="455" y="86" text-anchor="middle" font-size="12" font-weight="600" fill="#111827">8 tầng residual — mỗi tầng 1 codebook 2048 mã</text>
+  <g>
+    <rect x="342" y="100" width="212" height="13" rx="3" fill="#7c3aed" opacity="0.85"/>
+    <rect x="342" y="117" width="186" height="13" rx="3" fill="#8b5cf6" opacity="0.8"/>
+    <rect x="342" y="134" width="160" height="13" rx="3" fill="#9333ea" opacity="0.75"/>
+    <rect x="342" y="151" width="134" height="13" rx="3" fill="#a855f7" opacity="0.7"/>
+    <rect x="342" y="168" width="108" height="13" rx="3" fill="#b45cf7" opacity="0.65"/>
+    <rect x="342" y="185" width="82" height="13" rx="3" fill="#c084fc" opacity="0.6"/>
+    <rect x="342" y="202" width="56" height="13" rx="3" fill="#d8b4fe" opacity="0.55"/>
+    <rect x="342" y="219" width="30" height="13" rx="3" fill="#e9d5ff" opacity="0.5"/>
+  </g>
+  <text x="560" y="110" font-size="10" fill="#6b7280">tầng mịn — 64 mã</text>
+  <text x="560" y="229" font-size="10" fill="#6b7280">tầng thô — 1 mã</text>
+  <text x="455" y="252" text-anchor="middle" font-size="11" fill="#6b7280">tầng k lượng tử hóa phần residual các tầng trước còn lại</text>
+
+  <!-- Transformer -->
+  <rect x="620" y="112" width="132" height="86" rx="10" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="686" y="134" text-anchor="middle" font-size="12" font-weight="600" fill="#1e40af">8 lớp</text>
+  <text x="686" y="150" text-anchor="middle" font-size="12" fill="#1e40af">transformer</text>
+  <text x="686" y="168" text-anchor="middle" font-size="11" fill="#3b82f6">block-diagonal</text>
+  <text x="686" y="184" text-anchor="middle" font-size="11" fill="#3b82f6">35M tham số</text>
+  <line x1="556" y1="155" x2="618" y2="155" stroke="#9ca3af" stroke-width="1.5"/>
+  <polygon points="618,155 612,152 612,158" fill="#9ca3af"/>
+  <line x1="752" y1="155" x2="772" y2="155" stroke="#9ca3af" stroke-width="1.5"/>
+  <polygon points="772,155 766,152 766,158" fill="#9ca3af"/>
+
+  <!-- Decoder + output -->
+  <rect x="774" y="130" width="92" height="50" rx="10" fill="#f0fdf4" stroke="#86efac"/>
+  <text x="820" y="151" text-anchor="middle" font-size="12" fill="#166534">decoder</text>
+  <text x="820" y="167" text-anchor="middle" font-size="11" fill="#16a34a">z_hat → text</text>
+  <line x1="820" y1="180" x2="820" y2="212" stroke="#9ca3af" stroke-width="1.5"/>
+  <polygon points="820,212 817,206 823,206" fill="#9ca3af"/>
+  <rect x="730" y="214" width="164" height="44" rx="10" fill="#dcfce7" stroke="#4ade80"/>
+  <text x="812" y="232" text-anchor="middle" font-size="12" font-weight="600" fill="#14532d">Câu trả lời</text>
+  <text x="812" y="248" text-anchor="middle" font-size="10" fill="#166534">8 bước · ~28ms · INT8 ≈ 35MB</text>
+
+  <!-- Bottom caption -->
+  <text x="440" y="292" text-anchor="middle" font-size="11" fill="#6b7280">Mỗi tầng: mọi mã được dự đoán song song trong 1 forward pass duy nhất — conditioning corruption (25%→5%) huấn luyện chống trôi lỗi</text>
+  <text x="440" y="312" text-anchor="middle" font-size="11" fill="#6b7280">Tokenizer VQ-VAE tái tạo 99.97% · corpus 150k chuyện TinyStories-Việt</text>
+</svg>
