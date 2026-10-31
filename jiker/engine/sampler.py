@@ -91,13 +91,15 @@ class JikerChatEngine:
             raw_ids = raw_ids[:raw_ids.index(self.tokenizer.eos_token_id)]
 
         reply_text = self.tokenizer.decode(raw_ids).strip()
-        if "\ufffd" in reply_text:
-            reply_text = reply_text.split("\ufffd")[0]
+        reply_text = reply_text.replace("\ufffd", "")
         reply_text = reply_text.replace("❝", "").replace("❞", "").strip()
 
-        # Cắt phần văn bản nền (story replay) nếu xuất hiện sau câu hội thoại
+        # Cắt phần văn bản nền (story replay leak) nếu xuất hiện sau câu hội thoại hoàn chỉnh
         import re
-        story_pattern = re.compile(r"([!?\.❤️💕])\s*(?:Nó|ngày|xửa|chơi|đến|Cô|Một|Tim|Tom|,|\.)", re.IGNORECASE)
+        story_pattern = re.compile(
+            r"([!?❤️💕])\s+(?:Một ngày|Ngày xửa|Ngày xưa|Cô bé|Chú bé|Tim và|Tom và|Nó nhìn|Nó chạy|Họ cùng)\b",
+            re.IGNORECASE
+        )
         m = story_pattern.search(reply_text)
         if m:
             reply_text = reply_text[:m.start() + len(m.group(1))].strip()
