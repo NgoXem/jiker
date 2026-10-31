@@ -48,44 +48,37 @@ def prepare_data():
     print(f"[Data Preparation] Bắt đầu chuẩn bị dữ liệu tại: {out_file}")
 
     dialogues = []
-    # Bổ sung dữ liệu hội thoại bạn gái và bài toán tư duy
-    local_sample_path = "/root/data/raw/dialogue_full.jsonl" if os.path.exists("/root/data/raw/dialogue_full.jsonl") else "data/raw/dialogue_full.jsonl"
-    if not os.path.exists(local_sample_path):
-        local_sample_path = "/root/data/raw/dialogue_sample.jsonl" if os.path.exists("/root/data/raw/dialogue_sample.jsonl") else "data/raw/dialogue_sample.jsonl"
-    if os.path.exists(local_sample_path):
-        with open(local_sample_path, "r", encoding="utf-8") as f:
+    # Nạp 3,000 mẫu hội thoại chuẩn hóa (bạn gái, lập trình Python, câu đố logic Sudoku)
+    local_data_path = "/root/data/processed/dialogue.jsonl" if os.path.exists("/root/data/processed/dialogue.jsonl") else "data/processed/dialogue.jsonl"
+    if not os.path.exists(local_data_path):
+        local_data_path = "/root/data/raw/dialogue_full.jsonl" if os.path.exists("/root/data/raw/dialogue_full.jsonl") else "data/raw/dialogue_full.jsonl"
+    
+    if os.path.exists(local_data_path):
+        with open(local_data_path, "r", encoding="utf-8") as f:
             for line in f:
                 if line.strip():
                     dialogues.append(json.loads(line))
 
-    # Tải thêm dữ liệu tự nhiên nếu có mạng
-    try:
-        from datasets import load_dataset
-        print("[Data Preparation] Đang tải tập dữ liệu hoanghai2110/vietnamese-dataset...")
-        ds = load_dataset("hoanghai2110/vietnamese-dataset", split="train[:5000]")
-        for row in ds:
-            text = row.get("text", "")
-            if text and len(text) > 10:
-                parts = text.split("\n", 1)
-                user_part = parts[0][:150]
-                jiker_part = parts[1][:200] if len(parts) > 1 else "Dạ em nghe nè anh ơi!"
-                dialogues.append({"user": user_part, "jiker": jiker_part, "mood": "caring"})
-    except Exception as e:
-        print(f"[Data Preparation] Bỏ qua tải external dataset: {e}")
-
-    # Ghi dữ liệu ra Volume
+    # Ghi dữ liệu sạch ra Volume
     with open(out_file, "w", encoding="utf-8") as f:
         for item in dialogues:
             f.write(json.dumps(item, ensure_ascii=False) + "\n")
-    print(f"[Data Preparation] Đã ghi {len(dialogues)} mẫu đối thoại ra: {out_file}")
+    print(f"[Data Preparation] Đã ghi {len(dialogues)} mẫu đối thoại chất lượng cao ra: {out_file}")
 
-    # Huấn luyện Tokenizer BPE
+    # Đồng bộ hoặc huấn luyện BPE Tokenizer byte-level chuẩn
+    local_vocab_path = "/root/data/processed/bpe_vocab.json" if os.path.exists("/root/data/processed/bpe_vocab.json") else "data/processed/bpe_vocab.json"
     from jiker.tokenizer.bpe import VietnameseBPETokenizer
-    tok = VietnameseBPETokenizer()
-    corpus = [d["user"] + " " + d["jiker"] for d in dialogues[:5000]]
-    tok.train_from_texts(corpus, target_vocab_size=2048)
-    tok.save(vocab_file)
-    print(f"[Data Preparation] Bảng từ vựng đã được lưu tại: {vocab_file}")
+    if os.path.exists(local_vocab_path):
+        import shutil
+        shutil.copy(local_vocab_path, vocab_file)
+        tok = VietnameseBPETokenizer(vocab_file)
+        print(f"[Data Preparation] Đã sao chép từ vựng BPE chuẩn ({len(tok)} tokens) vào: {vocab_file}")
+    else:
+        tok = VietnameseBPETokenizer()
+        corpus = [f"[{d.get('mood', 'caring')}] <user> {d['user']} <jiker> {d['jiker']}" for d in dialogues]
+        tok.train_from_texts(corpus, target_vocab_size=2048)
+        tok.save(vocab_file)
+        print(f"[Data Preparation] Bảng từ vựng đã được huấn luyện ({len(tok)} tokens) tại: {vocab_file}")
 
     volume.commit()
     return len(dialogues)
@@ -116,7 +109,10 @@ def train_vqvae(epochs: int = 30, batch_size: int = 32, lr: float = 5e-4):
     with open(data_file, "r", encoding="utf-8") as f:
         for line in f:
             item = json.loads(line)
-            texts.append(item["jiker"])
+            if item.get("jiker"):
+                texts.append(item["jiker"])
+            if item.get("user"):
+                texts.append(item["user"])
 
     levels = [1, 4, 8, 16, 24, 32, 48, 64]
     embed_dim = 128
@@ -130,18 +126,25 @@ def train_vqvae(epochs: int = 30, batch_size: int = 32, lr: float = 5e-4):
         codebook_size=1024,
     )
 
-    dataset = VQVAETrainingDataset(texts, tok, target_length=target_len)
-    loader = DataLoader(dataset, batch_size=batch_size, shuffle=True, num_workers=2)
+    val_size = min(300, len(texts) // 10)
+    train_texts = texts[:-val_size]
+    val_texts = texts[-val_size:]
+
+    train_dataset = VQVAETrainingDataset(train_texts, tok, target_length=target_len)
+    val_dataset = VQVAETrainingDataset(val_texts, tok, target_length=target_len)
+    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=2)
+    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     trained_model = train_stage1_vqvae(
         model,
         tok,
-        loader,
+        train_loader,
         num_epochs=epochs,
         lr=lr,
         device=device,
         checkpoint_out=ckpt_out,
+        val_dataloader=val_loader,
     )
 
     volume.commit()
@@ -198,16 +201,23 @@ def train_generator(epochs: int = 10, batch_size: int = 32, lr: float = 3e-4):
     )
 
     dataset = JikerDialogueDataset(data_file, tok, prefix_length=prefix_length, target_length=target_length)
-    loader = DataLoader(dataset, batch_size=batch_size, shuffle=True, num_workers=2)
+    val_size = min(200, max(20, len(dataset) // 10))
+    train_size = len(dataset) - val_size
+    train_ds, val_ds = torch.utils.data.random_split(
+        dataset, [train_size, val_size], generator=torch.Generator().manual_seed(42)
+    )
+    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=2)
+    val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False)
 
     trained_gen = train_stage2_generator(
         generator,
         vqvae,
-        loader,
+        train_loader,
         num_epochs=epochs,
         lr=lr,
         device=device,
         checkpoint_out=ckpt_out,
+        val_dataloader=val_loader,
     )
 
     volume.commit()
