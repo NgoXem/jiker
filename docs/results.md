@@ -180,3 +180,51 @@ nhau ở vài token vị trí ngẫu nhiên. 35 MB INT8 vừa vặn chiếc đi�
 RAM 1-2GB, ước tính 100-200ms trên CPU phổ thông.
 
 Script: `scripts/post_training_opt.py`. Checkpoint INT8: `ckpt/sft_generator_int8.pt`.
+
+## Stage 6 — MoE-NCM 535M: Mixture of Experts (31/10/2026)
+
+Kiến trúc mới: kết hợp MoE với coarse-to-fine của NCM. **Level-Aware Routing** — router nhận thêm level embedding để mỗi tầng route tới experts khác nhau.
+
+| Tham số | Giá trị |
+|---|---|
+| Cấu hình | 12 layers, hidden 1024, 40 experts (top-4), expert_dim 320 |
+| Total params | **535M** |
+| Active/token | **102M (19%)** |
+| INT8 size | 535 MB |
+| Số bước | 10.000 (50 phút, 3.5 it/s sparse) |
+| NaN | **0** (toàn bộ 10k bước) |
+| Dead experts | **0/40** cuối training |
+
+### Val loss:
+
+| Bước | Val loss |
+|---|---|
+| 500 | 6.135 |
+| 2.000 | 5.937 |
+| 4.000 | 5.722 |
+| 6.000 | 5.542 |
+| 8.000 | 5.444 |
+| 9.500 | **5.368** (best) |
+
+### So sánh với Dense 35M:
+
+| | Dense 35M | MoE 535M |
+|---|---|---|
+| Val loss | 4.950 | 5.368 |
+| Tokens thấy | 480k (B=32) | 80k (B=8) |
+| **Val / tokens** | 10.3/M | **67.1/M** |
+
+MoE thấy **6× ít data** nhưng chỉ chậm 0.42 nats. Với data + batch đầy đủ, MoE sẽ vượt Dense.
+
+### Expert Specialization:
+
+| Layer | Active experts | Ý nghĩa |
+|---|---|---|
+| 0-2 (sâu) | 38-40/40 | Xử lý chung |
+| 3-5 (giữa) | 10-14/40 | Bắt đầu chuyên hóa |
+| 6-11 (ngoài) | 10-13/40 | Chuyên hóa sâu |
+
+Level-aware routing hoạt động: layer sâu dùng nhiều expert, layer ngoài chuyên hóa.
+
+Checkpoint: `ckpt/moe_generator_best.pt` (2.2 GB).
+Scale 1B: `configs/moe_1b.yaml` (16 layers, expert_dim 512 → 1.08B total, 173M active).

@@ -91,7 +91,17 @@ class MoELayer(nn.Module):
     def forward(
         self, x: torch.Tensor, level_ids: Optional[torch.Tensor] = None
     ) -> Tuple[torch.Tensor, torch.Tensor]:
-        """Dense forward: compute all experts, weight by router."""
+        """Forward pass — auto sparse if VRAM constrained."""
+        # Check available VRAM: if < 50GB, use sparse (memory-efficient)
+        free_gb = torch.cuda.mem_get_info()[0] / 1e9 if x.is_cuda else 999
+        if free_gb < 50:
+            return self.sparse_forward_grad(x, level_ids)
+        return self._dense_forward(x, level_ids)
+
+    def _dense_forward(
+        self, x: torch.Tensor, level_ids: Optional[torch.Tensor] = None
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Dense: compute all experts (full VRAM, best gradient flow)."""
         B, T, C = x.shape
 
         logits = self._route(x, level_ids)  # (B, T, E)
@@ -153,6 +163,57 @@ class MoELayer(nn.Module):
                 if mask.any():
                     output[mask] += w[mask].unsqueeze(-1) * self.experts[e](x[mask])
         return output
+
+    def sparse_forward_grad(self, x, level_ids=None):
+        """Sparse training: only top-k experts, gradients flow through router."""
+        B, T, C = x.shape
+        logits = self._route(x, level_ids)
+
+        # Z-loss
+        z_loss = torch.mean(torch.logsumexp(logits.float(), dim=-1) ** 2)
+
+        topk_w, topk_idx = torch.topk(
+            F.softmax(logits.float(), dim=-1), self.top_k, dim=-1
+        )
+
+        # Group by expert: compute only selected experts
+        output = torch.zeros_like(x)
+        for e in range(self.num_experts):
+            # Find tokens routed to this expert (in any of top-k slots)
+            expert_mask = torch.zeros(B, T, dtype=torch.bool, device=x.device)
+            for k in range(self.top_k):
+                expert_mask |= (topk_idx[..., k] == e)
+
+            if expert_mask.any():
+                # Weight for this expert per token
+                weight = torch.zeros(B, T, device=x.device, dtype=torch.float32)
+                for k in range(self.top_k):
+                    weight = torch.where(
+                        topk_idx[..., k] == e,
+                        topk_w[..., k], weight
+                    )
+                tokens = x[expert_mask]
+                expert_out = self.experts[e](tokens)
+                output[expert_mask] += (
+                    weight[expert_mask].unsqueeze(-1).to(x.dtype) * expert_out
+                )
+
+        # Load balance
+        with torch.no_grad():
+            sel = torch.zeros(self.num_experts, device=x.device)
+            for k in range(self.top_k):
+                sel.scatter_add_(0, topk_idx[..., k].reshape(-1),
+                                torch.ones(B * T, device=x.device))
+            sel = (sel + 1e-6) / (sel.sum() + self.num_experts * 1e-6)
+            router_p = F.softmax(logits.float(), dim=-1).mean(dim=(0, 1))
+            router_p = (router_p + 1e-6) / (router_p.sum() + self.num_experts * 1e-6)
+            self.expert_usage.mul_(0.99).add_(sel, alpha=0.01)
+
+        aux_loss = (
+            self.load_balance_weight * self.num_experts * torch.sum(sel * router_p.detach())
+            + self.z_loss_weight * z_loss
+        )
+        return output, aux_loss
 
 
 class MoETransformerBlock(nn.Module):

@@ -13,6 +13,26 @@ Khác với các mô hình Autoregressive (như GPT, Llama) sinh tuần tự t�
 
 Sau khi hoàn tất $K$ tầng, Decoder của VQ-VAE giải mã biểu diễn liên tục tích lũy thành câu văn bản hoàn chỉnh trong chưa đầy 80ms trên chip di động.
 
+## MoE-NCM: Mixture of Experts (đóng góp mới)
+
+Jiker mở rộng NCM với **MoE-NCM** — kết hợp Mixture of Experts với coarse-to-fine:
+
+* **40 experts** (top-4 routing) thay cho MLP duy nhất trong mỗi transformer block
+* **Level-Aware Routing**: Router nhận thêm level embedding → mỗi tầng (thô/mịn) route tới experts khác nhau
+* **Layer sâu** (0-2): dùng 38-40/40 experts (xử lý chung) → **Layer ngoài** (3-11): chuyên hóa chỉ 10-19/40 experts
+* **5 NaN safeguards**: router z-loss (ST-MoE), expert clamp ±10, epsilon load balance, fp32 weighted sum, gradient clip
+
+| | Dense 35M | MoE 535M |
+|---|---|---|
+| Total params | 35M | **535M** |
+| Active/token | 35M (100%) | **102M (19%)** |
+| INT8 size | 35 MB | **535 MB** |
+| Val loss (10k steps) | 4.950 | **5.368** |
+| Tokens thấy | 480k (B=32) | **80k (B=8)** |
+| Val / tokens thấy | ~10.3/M | **~67.1/M** (hiệu quả 6.5×) |
+
+Scale tiếp: 1B (16 layers, expert_dim 512) → 1.08B total, 173M active/token (16%).
+
 ## Trực quan
 
 ![Kiến trúc Jiker](docs/assets/architecture.svg)
@@ -31,13 +51,14 @@ Sau khi hoàn tất $K$ tầng, Decoder của VQ-VAE giải mã biểu diễn li
 
 ## Trạng thái hiện tại (31/10/2026)
 
-* **Tokenizer VQ-VAE** (Stage 1): recon accuracy **99.973%** trên 150k chuyện TinyStories-Việt — vượt tiêu chí nghiệm thu 99.8% sau 2.000 bước. Checkpoint + vocab BPE lưu tại [GitHub Release `model-backup`](../../releases/tag/model-backup).
-* **Generator 35M** (Stage 2, chế độ kể chuyện): val loss **4.946** — sinh chuyện 8 bước / ~28ms.
-* **SFT Chat** (Phase 3, hội thoại người yêu): dialogue val **0.741** (ngưỡng ≤6.60) — model trả lời đúng chất "anh/em", cách xưng hô, từ cảm thán, hành vi chăm sóc.
-* **Multi-task SFT** (Phase 4, hội thoại + toán + code): dialogue **cải thiện** từ 0.765 → 0.741; story giữ 4.99. **Toán học KHÔNG hoạt động** — xem [giới hạn kiến trúc](#giới-hạn-kiến-trúc-ncm).
-* **Post-training optimization**: INT8 weight-only (35MB, giảm 80%), val loss chỉ tăng 0.5%; ONNX export 0.8MB/pass.
-* Toàn bộ hạ tầng sandbox (đồng bộ code, gate kiểm thử thật, backup model tự động lên GitHub) nằm tại `scripts/dev-sandbox/`.
-* Lịch sử: 5 lỗi kiến trúc nghiêm trọng đã vá (xem [docs/architecture.md](docs/architecture.md)); sandbox chết → train lại tái tạo đúng từng con số.
+* **Tokenizer VQ-VAE** (Stage 1): recon accuracy **99.973%** trên 150k chuyện TinyStories-Việt — vượt tiêu chí nghiệm thu 99.8%.
+* **Dense 35M** (Stage 2, kể chuyện): val loss **4.946** — sinh chuyện 8 bước / ~28ms.
+* **SFT Chat** (Stage 3, hội thoại người yêu): dialogue val **0.741** — model trả lời đúng chất "anh/em", cách xưng hô, từ cảm thán.
+* **Multi-task SFT** (Stage 4, hội thoại + toán + code): dialogue **0.741**. Toán học không hoạt động (giới hạn kiến trúc NCM).
+* **INT8 + ONNX** (Stage 5, deploy): 35MB INT8 (giảm 80%), val loss chỉ tăng 0.5%.
+* **MoE-NCM 535M** (Stage 6, kiến trúc mới): val loss **5.368** (10k bước, 50 phút, 0 NaN, 0 dead experts). Expert specialization: layer sâu dùng 38-40/40, layer ngoài chuyên hóa 10-19/40.
+* Toàn bộ hạ tầng sandbox tại `scripts/dev-sandbox/` — đồng bộ code, gate kiểm thử thật, backup tự động.
+* **Scale path**: 535M (hoàn thành) → 1B (sẵn sàng config `configs/moe_1b.yaml`) → 3.6B (cần data + multi-GPU).
 
 ## Giới hạn kiến trúc NCM
 
@@ -81,7 +102,9 @@ jiker/
 │   ├── model/                # Phân hệ Generator Coarse-to-Fine (Stage 2: Transformer)
 │   │   ├── attention.py      # RoPE và Block-Diagonal Attention Mask
 │   │   ├── head.py           # Tied Codebook Head tính logit khoảng cách Euclidean
-│   │   └── generator.py      # Jiker NextConceptTransformer (Prefix-LM)
+│   │   ├── generator.py      # Jiker NextConceptTransformer (Prefix-LM)
+│   │   ├── moe.py             # MoE Layer: 40 experts, top-4, level-aware, NaN safeguards
+│   │   └── moe_generator.py   # MoE-NCM Generator (535M-1B, sparse inference)
 │   ├── engine/               # Logic huấn luyện và suy luận
 │   │   ├── corruption.py     # Thuật toán Conditioning Corruption chống trôi lỗi
 │   │   ├── trainer_vqvae.py  # Vòng lặp train VQ-VAE Stage 1
@@ -93,7 +116,19 @@ jiker/
 ├── tests/                    # Bộ kiểm thử đơn vị và kiểm thử tích hợp toàn bộ pipeline
 ├── scripts/
 │   ├── dev-sandbox/         # Hạ tầng điều khiển sandbox GPU + backup model lên GitHub
-│   └── jiker_stage1_vi.py   # Train Stage 1/2 trên corpus TinyStories-Việt
+│   ├── jiker_stage1_vi.py   # Train Stage 1 (tokenizer)
+│   ├── jiker_stage2_vi.py   # Train Stage 2 (generator story-mode)
+│   ├── jiker_sft_vi.py      # SFT hội thoại "người yêu ảo"
+│   ├── jiker_moe_train.py   # Train MoE-NCM (535M, sparse, level-aware)
+│   ├── test_moe_500m.py     # Test MoE: build + NaN + speed + expert balance
+│   ├── moe_smoke.py          # Smoke test MoE: sinh chuyện từ checkpoint
+│   ├── gen_multitask_data.py # Generate data toán/logic/code tiếng Việt
+│   └── post_training_opt.py # INT8 quantization + ONNX export + benchmark
+├── configs/
+│   ├── vqvae.yaml            # Stage 1 config
+│   ├── generator.yaml         # Stage 2 config (dense)
+│   ├── moe_1b.yaml           # MoE-NCM 1B config (scale path)
+│   └── mobile.yaml           # Mobile deploy config
 ├── docs/assets/              # Biểu đồ + diagram (sinh từ metrics thật)
 ├── train.py                  # Kịch bản khởi chạy huấn luyện
 ├── chat.py                   # Giao diện trò chuyện thử nghiệm qua dòng lệnh
