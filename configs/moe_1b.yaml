@@ -1,0 +1,66 @@
+"""
+Cau hinh MoE-NCM 1B: Jiker voi Mixture of Experts.
+
+40 experts, top-4 routing, level-aware.
+1.079B total params, 173M active/token (16%).
+INT8: ~1.1GB — chay duoc tren dien thoai RAM 2GB+.
+"""
+
+# Architecture
+model:
+  n_layers: 16
+  n_heads: 16
+  hidden_dim: 1024
+  prefix_length: 128
+  dropout: 0.1
+  rope_base: 100000
+  use_qk_norm: true
+  tie_heads_to_codebook: true
+  tie_heads_learn_scale: true
+
+  # MoE config
+  moe:
+    num_experts: 40
+    top_k: 4
+    expert_dim: 512
+    load_balance_weight: 0.01
+    level_aware_routing: true
+
+# Tokenizer (giu nguyen Stage 1 hien tai)
+tokenizer:
+  embed_dim: 256
+  levels: [1, 4, 8, 16, 24, 32, 48, 64]
+  codebook_size: 2048
+
+# Training
+training:
+  batch_size: 32
+  total_steps: 100000
+  warmup: 1000
+  lr: 2.5e-4
+  lr_min: 2.5e-5
+  weight_decay: 0.1
+  grad_clip: 1.0
+  corruption_start: 0.25
+  corruption_end: 0.05
+  loss_alpha: 0.5
+
+  # MoE-specific
+  aux_loss_weight: 0.01
+  router_z_loss: true  # stabilize router logits
+
+# Data
+data:
+  # Stage 1: tokenizer giu nguyen (99.97%)
+  # Stage 2: pretrain tren corpus lon (can ~10-20B tokens cho 1B)
+  corpus: "tinyStories + wikipedia_vi + news_vi"
+  context_length: 64
+  val_split: 0.01
+
+# Deployment
+deploy:
+  quantization: int8_weight_only
+  target_size_mb: 1100  # 1.1GB INT8
+  target_ram_mb: 2200  # can dien thoai RAM 2GB+
+  inference_mode: sparse  # chi tinh top-4 experts
+  estimated_latency_ms: 50  # 8 buoc x ~6ms/buoc (173M active)
