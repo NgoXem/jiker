@@ -27,25 +27,26 @@ image = (
     .add_local_file("checkpoints_v2/vocab.json", remote_path="/root/vocab.json")
     .add_local_file("checkpoints_v2/tokenizer_best.pt", remote_path="/root/tokenizer_best.pt")
     .add_local_file("data/processed/scratch_mega_corpus_part1.jsonl", remote_path="/root/scratch_mega_corpus_part1.jsonl")
+    .add_local_file("data/processed/scratch_mega_corpus_part2.jsonl", remote_path="/root/scratch_mega_corpus_part2.jsonl")
 )
 
 
 @app.function(
     image=image,
-    cpu=16,
+    cpu=32,
     volumes={"/vol": volume},
     timeout=3600,
 )
-def train_generator_on_modal_cpu(steps: int = 400, batch_size: int = 16, lr: float = 1.5e-4, model_type: str = "dense"):
+def train_generator_on_modal_cpu(steps: int = 1000, batch_size: int = 24, lr: float = 1.8e-4, model_type: str = "dense"):
     import sys
     sys.path.insert(0, "/root")
     from train_generator_scratch import run_generator_training
     import torch
 
-    torch.set_num_threads(16)
+    torch.set_num_threads(32)
     volume.reload()
     print("=" * 70)
-    print("KHỞI ĐỘNG HUẤN LUYỆN GENERATOR STAGE 2 MỚI (FROM SCRATCH) TRÊN MODAL 16-CPU")
+    print("KHỞI ĐỘNG HUẤN LUYỆN GENERATOR STAGE 2 MỚI (FROM SCRATCH) TRÊN MODAL 32-CPU (48 CORES)")
     print(f"Số luồng CPU: {torch.get_num_threads()} | PyTorch: {torch.__version__} | Kiến trúc: {model_type.upper()}")
     print("=" * 70)
 
@@ -81,8 +82,8 @@ def train_generator_on_modal_cpu(steps: int = 400, batch_size: int = 16, lr: flo
 
 
 @app.local_entrypoint()
-def main(steps: int = 300, model_type: str = "dense"):
-    print(f"Đang gửi job huấn luyện Generator Stage 2 Mới ({steps} steps, {model_type}) lên Modal 16-CPU...")
+def main(steps: int = 1000, model_type: str = "dense"):
+    print(f"Đang gửi job huấn luyện Generator Stage 2 Mới ({steps} steps, {model_type}) lên Modal 32-CPU (48 Cores)...")
     best_loss, ckpt_bytes = train_generator_on_modal_cpu.remote(steps=steps, model_type=model_type)
 
     os.makedirs("checkpoints_v2", exist_ok=True)

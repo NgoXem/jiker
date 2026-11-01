@@ -172,6 +172,8 @@ class JikerNextConceptTransformer(nn.Module):
         prefix_ids: torch.Tensor,
         temperature: float = 0.8,
         top_k: int = 20,
+        top_p: float = 0.9,
+        repetition_penalty: float = 1.15,
         return_trajectory: bool = False
     ) -> Tuple[torch.Tensor, List[torch.Tensor]]:
         """
@@ -246,13 +248,32 @@ class JikerNextConceptTransformer(nn.Module):
 
         # GIẢI MÃ HOÀN TẤT: Dùng VQ-VAE Decoder để xuất chuỗi token cuối cùng
         final_logits = self.vqvae.decode(z_hat)
-        final_tokens = torch.argmax(final_logits, dim=-1)
+        if repetition_penalty != 1.0:
+            B, L, V = final_logits.shape
+            final_tokens = torch.zeros(B, L, dtype=torch.long, device=dev)
+            for i in range(L):
+                logits_i = final_logits[:, i, :].clone()
+                if i > 0:
+                    for b in range(B):
+                        prev = final_tokens[b, :i]
+                        for token_id in prev.unique():
+                            val = logits_i[b, token_id]
+                            logits_i[b, token_id] = val / repetition_penalty if val > 0 else val * repetition_penalty
+                final_tokens[:, i] = torch.argmax(logits_i, dim=-1)
+        else:
+            final_tokens = torch.argmax(final_logits, dim=-1)
 
         return final_tokens, trajectory
 
-    def _sample_logits(self, logits: torch.Tensor, temperature: float = 0.8, top_k: int = 20) -> torch.Tensor:
-        """Lấy mẫu xác suất từ logits có điều khiển nhiệt độ và top-k."""
-        if temperature <= 0.0 or top_k == 1:
+    def _sample_logits(
+        self,
+        logits: torch.Tensor,
+        temperature: float = 0.8,
+        top_k: int = 20,
+        top_p: float = 0.9,
+    ) -> torch.Tensor:
+        """Lấy mẫu xác suất từ logits có điều khiển nhiệt độ, top-k và top-p (nucleus)."""
+        if temperature <= 0.0 or (top_k == 1 and top_p >= 1.0):
             return torch.argmax(logits, dim=-1)
 
         logits = logits / max(temperature, 1e-5)
@@ -260,6 +281,15 @@ class JikerNextConceptTransformer(nn.Module):
             top_vals, _ = torch.topk(logits, min(top_k, logits.size(-1)))
             min_val = top_vals[..., -1, None]
             logits = torch.where(logits < min_val, torch.full_like(logits, float('-inf')), logits)
+
+        if 0.0 < top_p < 1.0:
+            sorted_logits, sorted_indices = torch.sort(logits, descending=True, dim=-1)
+            cumulative_probs = torch.cumsum(F.softmax(sorted_logits, dim=-1), dim=-1)
+            sorted_indices_to_remove = cumulative_probs > top_p
+            sorted_indices_to_remove[..., 1:] = sorted_indices_to_remove[..., :-1].clone()
+            sorted_indices_to_remove[..., 0] = False
+            indices_to_remove = sorted_indices_to_remove.scatter(dim=-1, index=sorted_indices, src=sorted_indices_to_remove)
+            logits = logits.masked_fill(indices_to_remove, float('-inf'))
 
         probs = F.softmax(logits, dim=-1)
         B, L, V = probs.shape

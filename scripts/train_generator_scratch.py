@@ -129,23 +129,27 @@ def run_generator_training(
             print(f"Không thể nạp checkpoint resume: {e}")
 
     # 3. Nạp và chuẩn bị dữ liệu Mega Dataset
-    print(f"Đang đọc dữ liệu từ {dataset_path} ...")
+    print("Đang đọc toàn bộ dữ liệu từ các tệp Mega-Corpus...")
     items = []
-    paths = [dataset_path] if os.path.exists(dataset_path) else [
+    candidate_paths = [
+        dataset_path,
+        "/root/scratch_mega_corpus_part1.jsonl",
+        "/root/scratch_mega_corpus_part2.jsonl",
         "data/processed/scratch_mega_corpus_part1.jsonl",
         "data/processed/scratch_mega_corpus_part2.jsonl"
     ]
-    for p in paths:
+    loaded_canonical = set()
+    for p in candidate_paths:
         if os.path.exists(p):
-            with open(p, "r", encoding="utf-8") as f:
-                for line in f:
-                    if line.strip():
-                        items.append(json.loads(line))
-                    if len(items) >= 50000:
-                        break
-        if len(items) >= 50000:
-            break
-    print(f"Nạp {len(items):,} mẫu dữ liệu đa miền.")
+            real_p = os.path.realpath(p)
+            if real_p not in loaded_canonical:
+                loaded_canonical.add(real_p)
+                print(f"  + Nạp: {p}")
+                with open(p, "r", encoding="utf-8") as f:
+                    for line in f:
+                        if line.strip():
+                            items.append(json.loads(line))
+    print(f"Tổng số mẫu nạp vào bộ nhớ: {len(items):,} mẫu đa miền.")
 
     rng = np.random.default_rng(2026)
     order = rng.permutation(len(items))
