@@ -121,8 +121,8 @@ def test_train_generate_same_query_path():
     B, P = 2, prefix_len
     prefix_ids = torch.randint(0, vocab_size, (B, P))
 
-    # Bước 0 của generate dùng đúng learned query (+ level embedding)
-    q_gen = generator.l0_query.expand(B, -1, -1) + generator.level_emb.weight[0].view(1, 1, -1)
+    # Bước 0 của generate dùng đúng learned query
+    q_gen = generator.l0_query.expand(B, -1, -1)
 
     # Trong forward_train, khối [P : P + l_0] cũng phải là đúng khối query này
     stacked = torch.zeros(B, sum(levels[1:]), embed_dim)

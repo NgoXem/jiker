@@ -196,7 +196,6 @@ class MoENextConceptTransformer(nn.Module):
             l_k = self.levels[k]
             if k == 0:
                 h_in = self.l0_query.expand(B, -1, -1)
-                h_in = h_in + self.level_emb.weight[0].view(1, 1, -1)
             else:
                 h_in = self.latent_proj(next_input) + self.level_emb.weight[k].view(1, 1, -1)
 
