@@ -14,9 +14,9 @@ from jiker.model.generator import JikerNextConceptTransformer
 from jiker.engine.sampler import JikerChatEngine
 
 def parse_args():
-    default_vocab = "checkpoints/vocab.json" if os.path.exists("checkpoints/vocab.json") else "data/processed/bpe_vocab.json"
-    default_vqvae = "checkpoints/tokenizer_best.pt" if os.path.exists("checkpoints/tokenizer_best.pt") else "checkpoints/tokenizer_vqvae.pt"
-    default_gen = "checkpoints/sft_generator_best.pt" if os.path.exists("checkpoints/sft_generator_best.pt") else "checkpoints/jiker_generator.pt"
+    default_vocab = "checkpoints_v2/vocab.json" if os.path.exists("checkpoints_v2/vocab.json") else ("checkpoints/vocab.json" if os.path.exists("checkpoints/vocab.json") else "data/processed/bpe_vocab.json")
+    default_vqvae = "checkpoints_v2/tokenizer_best.pt" if os.path.exists("checkpoints_v2/tokenizer_best.pt") else ("checkpoints/tokenizer_best.pt" if os.path.exists("checkpoints/tokenizer_best.pt") else "checkpoints/tokenizer_vqvae.pt")
+    default_gen = "checkpoints_v2/generator_best.pt" if os.path.exists("checkpoints_v2/generator_best.pt") else ("checkpoints/sft_generator_best.pt" if os.path.exists("checkpoints/sft_generator_best.pt") else "checkpoints/jiker_generator.pt")
 
     parser = argparse.ArgumentParser(description="Trò chuyện cùng bạn gái ảo Jiker")
     parser.add_argument("--show-thinking", action="store_true", help="Hiển thị 8 bước suy nghĩ Coarse-to-Fine")
